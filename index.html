@@ -2,42 +2,87 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#05070f">
 <!-- Tells Spider this is the SPHERE website, so it links the spin to Spider's SPHERE page. -->
 <meta name="spider-sphere-site" content="1">
-<title>SPHERE website - Caveman Focus</title>
+<title>SPHERE desk - Caveman Focus</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='12' fill='none' stroke='%234dabf7' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='5' fill='%23ffd43b'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="site.css">
-<style>
-.systems-door{padding:18px clamp(16px,5vw,56px);border-bottom:1px solid var(--line);background:#0c1529}.systems-door h1{font-size:clamp(1.3rem,4vw,2.2rem);margin:0;letter-spacing:-.04em}.systems-door p{font-size:.95rem;color:#c2cee6;margin:.25rem 0 .75rem}.systems-links{display:flex;flex-wrap:wrap;gap:.5rem}.systems-links a{--signal:#dfff8b;display:inline-flex;align-items:center;gap:.45rem;min-height:44px;padding:.45rem .75rem;border:1px solid var(--signal);border-radius:99px;text-decoration:none;color:#f1f5ff;font-size:.95rem}.systems-links a:before{content:'';height:.65rem;width:.65rem;border-radius:50%;background:var(--signal);box-shadow:0 0 10px var(--signal)}.systems-links a:hover,.systems-links a:focus-visible{background:#273852;outline-color:#fff}.systems-links a:nth-child(2){--signal:#d4bfff}.systems-links a:nth-child(3){--signal:#ffba93}.systems-links a:nth-child(4){--signal:#98f0da}.hq-entry{display:inline-block;color:#dfff8b;margin-top:.72rem}.stage canvas{max-height:65vh}@media(max-width:700px){html,body{height:auto;min-height:100%}.stage canvas{height:360px}}
-</style>
+<link rel="stylesheet" href="desk.css">
 </head>
 <body>
+<h1 class="sr">SPHERE desk</h1>
 <header class="top">
-  <div class="brand"><span class="glyph">◎</span> SPHERE <small>website</small></div>
+  <div class="brand"><span class="glyph">◎</span> SPHERE <small>desk</small></div>
   <div id="link" class="link off" role="status">Looking for Spider...</div>
 </header>
-<section class="systems-door" aria-label="Caveman Focus HQ">
-<h1>Systems on SPHERE</h1><p>Start from a big dot. Your work opens in private HQ.</p>
-<nav class="systems-links" aria-label="Workspace desks"><a href="https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site/?desk=tasks">Tasks</a><a href="https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site/?desk=notes">Notes</a><a href="https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site/?desk=links">Links</a><a href="https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site/?desk=images">Images</a><a href="https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site/?desk=workbench">Workbench</a></nav>
-<a class="hq-entry" href="https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site">Open the full workspace and Dust shortcuts</a>
-</section>
-<main class="stage">
-  <canvas id="globe" aria-label="The sphere. Drag it to turn it, or use the Spin controls."></canvas>
-  <section class="card" id="spincard" aria-label="Spin the sphere">
-    <h4>Spin</h4>
-    <div class="spinrow">
-      <button id="spin" title="Spin the sphere (counts from 0)">⟳ Spin</button>
-      <button id="spinstop" title="Stop spinning (keeps the count)">■ Stop</button>
-      <button id="spindir" title="Spin the other way">⇄ <span id="spindirname">Right</span></button>
+<main class="desk" id="desk">
+  <canvas id="globe" aria-label="The sphere. Drag it to turn it, or use the Spin window."></canvas>
+  <div class="vignette" aria-hidden="true"></div>
+  <section class="win is-open is-focus" id="win-spin" data-app="spin" role="region" aria-label="Spin">
+    <header class="win-bar" tabindex="-1">
+      <h2>Spin</h2>
+      <div class="win-ctl">
+        <button type="button" data-act="min" aria-label="Minimize Spin">–</button>
+        <button type="button" data-act="max" aria-label="Maximize Spin">□</button>
+        <button type="button" data-act="close" aria-label="Close Spin">×</button>
+      </div>
+    </header>
+    <div class="win-body">
+      <section class="card" id="spincard" aria-label="Spin the sphere">
+        <h4>Spin</h4>
+        <div class="spinrow">
+          <button type="button" id="spin" title="Spin the sphere (counts from 0)">⟳ Spin</button>
+          <button type="button" id="spinstop" title="Stop spinning (keeps the count)">■ Stop</button>
+          <button type="button" id="spindir" title="Spin the other way">⇄ <span id="spindirname">Right</span></button>
+        </div>
+        <label class="spinrow">Speed <input id="spinspeed" type="range" min="1" max="120" step="1" aria-label="Speed, turns a minute"> <span id="spinrpm">12</span>/min</label>
+        <label class="spinrow">Turns <input id="spinturns" type="text" inputmode="numeric" placeholder="no limit" aria-label="Turns: stop after this many (empty = keep spinning)"></label>
+        <div id="spinstate" class="spinstate">Not spinning.</div>
+        <div id="spinbar" class="spinbar hidden"><i style="width:0%"></i></div>
+        <div id="spinby" class="spinby"></div>
+        <button type="button" id="spinreset" class="small" title="Back to the starting settings">Reset</button>
+      </section>
     </div>
-    <label class="spinrow">Speed <input id="spinspeed" type="range" min="1" max="120" step="1" aria-label="Speed, turns a minute"> <span id="spinrpm">12</span>/min</label>
-    <label class="spinrow">Turns <input id="spinturns" type="text" inputmode="numeric" placeholder="no limit" aria-label="Turns: stop after this many (empty = keep spinning)"></label>
-    <div id="spinstate" class="spinstate">Not spinning.</div>
-    <div id="spinbar" class="spinbar hidden"><i style="width:0%"></i></div>
-    <div id="spinby" class="spinby"></div>
-    <button id="spinreset" class="small" title="Back to the starting settings">Reset</button>
   </section>
+  <div id="snapghost" class="snapghost" hidden></div>
 </main>
+<footer class="taskbar" role="toolbar" aria-label="Taskbar">
+  <button type="button" id="startbtn" class="start" aria-haspopup="menu" aria-expanded="false" aria-controls="startmenu">
+    <span class="glyph" aria-hidden="true">◎</span><span class="start-label">Start</span>
+  </button>
+  <div class="task-pins" id="taskpins"></div>
+  <div class="tray">
+    <span id="traylink" class="traylink off">Spider</span>
+    <time id="clock"></time>
+  </div>
+</footer>
+<div id="startmenu" class="startmenu" hidden role="menu" aria-label="Start">
+  <label class="start-search">
+    <span class="sr">Search the desk</span>
+    <input id="startq" type="search" placeholder="Search apps, files, HQ" autocomplete="off" spellcheck="false">
+  </label>
+  <div id="startgrid" class="start-grid"></div>
+  <div class="start-side">
+    <h2>Private HQ</h2>
+    <nav class="hq-links" aria-label="Private HQ">
+      <a data-find="private hq dust shortcuts full workspace" href="https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site" target="_blank" rel="noopener noreferrer">Open the full workspace and Dust shortcuts</a>
+      <a data-find="tasks private hq" href="https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site/?desk=tasks" target="_blank" rel="noopener noreferrer">Tasks</a>
+      <a data-find="notes private hq" href="https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site/?desk=notes" target="_blank" rel="noopener noreferrer">Notes</a>
+      <a data-find="links private hq" href="https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site/?desk=links" target="_blank" rel="noopener noreferrer">Links</a>
+      <a data-find="images private hq" href="https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site/?desk=images" target="_blank" rel="noopener noreferrer">Images</a>
+      <a data-find="workbench python private hq" href="https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site/?desk=workbench" target="_blank" rel="noopener noreferrer">Workbench</a>
+    </nav>
+    <h2>Recent</h2>
+    <div id="recent"></div>
+  </div>
+  <p id="starempty" class="empty" hidden>Nothing under that name.</p>
+  <p class="start-hint">Ctrl+/ opens Start. Esc closes it. Drag a title to move it, or to an edge to snap. Double-click the title to fill the desk. Ctrl+S saves.</p>
+</div>
+<div id="live" class="sr" aria-live="polite"></div>
 <script type="module" src="site.js"></script>
+<script type="module" src="desk.js"></script>
 </body>
 </html>
