@@ -60,8 +60,10 @@ function renderSpin(full) {
 function showLink(version) {
   const l = $('#link');
   l.className = 'link ' + (linked ? 'on' : 'off');
-  l.textContent = linked ? `Linked to Spider ${version || ''}: the spin is the same as on Spider's SPHERE`.replace('  ', ' ')
-    : 'Spider not found here: the spin stays in this browser (see the README to link it)';
+  const ver = version ? ' ' + version : '';
+  l.textContent = linked ? `Linked to Spider${ver}. Same spin.` : 'Spider is not linked. Spin stays here.';
+  l.title = linked ? `Linked to Spider${ver}: the spin is the same as on Spider's SPHERE`.replace('  ', ' ')
+    : 'Spider is not in this browser. The spin stays here. The README says how to link it.';
 }
 
 // Spider's bridge (sphere-bridge.js) talks to this page with window messages.
@@ -110,10 +112,14 @@ const N_DOTS = 28;                                        // spread evenly (a Fi
 const dots = Array.from({ length: N_DOTS }, (_, i) => ({ p: P(Math.asin(2 * (i + 0.5) / N_DOTS - 1) * 180 / Math.PI, i * 137.508), c: COLORS[i % COLORS.length], r: 2.5 + (i % 4) }));
 
 function resize() {
-  DPR = Math.min(2, devicePixelRatio || 1);
+  const dpr = Math.min(2, devicePixelRatio || 1);
   const r = canvas.getBoundingClientRect();
+  // Skip when the desk did not actually change, so a resize observer cannot loop.
+  if (canvas.width && r.width === W && r.height === H && dpr === DPR) return;
+  DPR = dpr;
   W = r.width; H = r.height;
-  canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR);
+  canvas.width = Math.max(1, Math.round(W * DPR));
+  canvas.height = Math.max(1, Math.round(H * DPR));
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
 }
 
@@ -182,6 +188,8 @@ const endDrag = () => { drag = null; canvas.classList.remove('drag'); };
 canvas.addEventListener('pointerup', endDrag);
 canvas.addEventListener('pointercancel', endDrag);
 addEventListener('resize', resize);
+// The desk can change size without a window resize (snapped windows do not, the browser chrome does).
+if (typeof ResizeObserver === 'function' && canvas.parentElement) new ResizeObserver(() => resize()).observe(canvas.parentElement);
 
 // For scripts, tests and Spider: sphereSite.spin({ turns: 30, rpm: 20 })
 window.sphereSite = {
