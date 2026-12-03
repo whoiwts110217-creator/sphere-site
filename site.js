@@ -1,133 +1,92 @@
-// site.js -- the SPHERE website: interactive 3D orbital workspace for Caveman Focus
-// with live Spider 3.0 spin synchronization. With Spider installed, spin changes sync
-// bidirectionally via sphere-bridge.js; standalone, spin syncs across tabs in localStorage.
+// site.js -- SPHERE front door, Rev D.
+// Draws the sphere like a shop drawing (graduated ring, numbered balloons,
+// dashed hidden lines), runs the spin drive, and keeps the spin in step with
+// Spider 3.0 and other tabs.
+//
+// Contract with Spider (keep it): the <meta name="spider-sphere-site"> tag,
+// window.postMessage on channel "spider-sphere" (site sends hello/set, Spider
+// sends ready/state), the shared "sphereSpin" record where the newest "at"
+// wins, spin.js byte-identical to spider/extension/lib/spin.js, and the
+// window.sphereSite API that Spider's tests call.
 
 import * as SP from './spin.js';
 
-const $ = (s) => document.querySelector(s);
-const $$ = (s) => Array.from(document.querySelectorAll(s));
+// ------------------------------------------------------------------ constants
+const HQ = 'https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site';
+const JOB_ROOMS = `${HQ}/?room=shop&job=rooms`;
 const CH = 'spider-sphere';
 const LOCAL = 'sphereSpin';
 const CALM_KEY = 'sphereCalmMode';
+const PREFS_KEY = 'sphereFrontDoor';
+const REVISION = 'D';
+const TAU = Math.PI * 2;
+const DEG = Math.PI / 180;
 
-// ---------------------------------------------------------------- Orbital System Beacons
-// Exact Cloud HQ & Dust destinations preserved verbatim.
-const BEACONS = [
-  {
-    id: 'tasks',
-    key: '1',
-    name: 'Tasks',
-    eyebrow: 'Orbital Sector 01 · Execution',
-    lat: 24,
-    lon: -28,
-    color: '#bef264',
-    url: 'https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site/?desk=tasks',
-    routeLabel: '?desk=tasks',
-    ctaLabel: 'Open Tasks in Cloud HQ',
-    desc: 'Active priorities, execution queues, and daily Caveman Focus loops inside private Cloud HQ.',
-    meta: ['Key 1', 'Sector 24°N 28°W', 'Sign-In Protected'],
-  },
-  {
-    id: 'notes',
-    key: '2',
-    name: 'Notes',
-    eyebrow: 'Orbital Sector 02 · Continuity',
-    lat: 16,
-    lon: 42,
-    color: '#56ccf2',
-    url: 'https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site/?desk=notes',
-    routeLabel: '?desk=notes',
-    ctaLabel: 'Open Notes in Cloud HQ',
-    desc: 'Field memos, architectural notes, and structured working drafts synced to your private workspace.',
-    meta: ['Key 2', 'Sector 16°N 42°E', 'Sign-In Protected'],
-  },
-  {
-    id: 'links',
-    key: '3',
-    name: 'Links',
-    eyebrow: 'Orbital Sector 03 · Vault',
-    lat: -18,
-    lon: 108,
-    color: '#fb923c',
-    url: 'https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site/?desk=links',
-    routeLabel: '?desk=links',
-    ctaLabel: 'Open Links in Cloud HQ',
-    desc: 'Curated references, live operational endpoints, and verified source bookmarks.',
-    meta: ['Key 3', 'Sector 18°S 108°E', 'Sign-In Protected'],
-  },
-  {
-    id: 'images',
-    key: '4',
-    name: 'Images · Camera Archive',
-    eyebrow: 'Orbital Sector 04 · Media Desk',
-    lat: -26,
-    lon: -102,
-    color: '#34d399',
-    url: 'https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site/?desk=images',
-    routeLabel: '?desk=images',
-    ctaLabel: 'Open Photos / Camera Archive',
-    desc: 'Direct iPhone-to-desktop photo transfer desk for ordinary, non-sensitive shop photos.',
-    meta: ['Key 4', 'iPhone → Desktop', 'Non-Sensitive Media Only'],
-  },
-  {
-    id: 'workbench',
-    key: '5',
-    name: 'SPHERE Workbench',
-    eyebrow: 'Orbital Sector 05 · RedHawk Annex',
-    lat: 44,
-    lon: 148,
-    color: '#f5b841',
-    url: 'https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site/?desk=workbench',
-    subUrl: 'https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site/?room=shop&job=rooms',
-    routeLabel: '?desk=workbench',
-    ctaLabel: 'Open SPHERE Workbench',
-    desc: 'Caveman Focus HQ hallway to the RedHawk Fab annex and Mara → Jules → Ren Job Rooms.',
-    meta: ['Key 5', 'Mara → Jules → Ren', 'Owner Copilot Bridge'],
-  },
-  {
-    id: 'hq',
-    key: '6',
-    name: 'Full Workspace & Dust',
-    eyebrow: 'Orbital Sector 06 · Command Hub',
-    lat: -42,
-    lon: 12,
-    color: '#7dd3fc',
-    url: 'https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site',
-    routeLabel: 'Cloud HQ Root',
-    ctaLabel: 'Open Full Workspace & Dust',
-    desc: 'Master Caveman Focus Cloud HQ entrance with all workspace desks and Dust shortcuts.',
-    meta: ['Key 6', 'All Desks + Dust', 'Sign-In Protected'],
-  },
+// The six desks. Ids are stable: Spider and old links use them.
+const DESKS = [
+  { id: 'tasks', key: '1', name: 'Tasks', use: 'Keep today’s priorities and open jobs in one queue.', url: `${HQ}/?desk=tasks`, color: '#f2dfa2', lat: 26, lon: -34 },
+  { id: 'notes', key: '2', name: 'Notes', use: 'Write memos and keep running notes on each job.', url: `${HQ}/?desk=notes`, color: '#dcaa4a', lat: 12, lon: 42 },
+  { id: 'links', key: '3', name: 'Links', use: 'Save the references and sites you keep going back to.', url: `${HQ}/?desk=links`, color: '#cf8a4e', lat: -18, lon: 112 },
+  { id: 'images', key: '4', name: 'Photos', use: 'Move ordinary shop photos from your phone to your computer.', url: `${HQ}/?desk=images`, color: '#a98be0', lat: -26, lon: -112 },
+  { id: 'workbench', key: '5', name: 'Workbench', use: 'Run Job Rooms with Mara, Jules and Ren, and step into the RedHawk annex.', url: `${HQ}/?desk=workbench`, sub: { label: 'Open Job Rooms', url: JOB_ROOMS }, color: '#5e95ec', lat: 40, lon: 160 },
+  { id: 'hq', key: '6', name: 'Full workspace', use: 'See every desk in one place, plus Dust, where nothing gets lost.', url: HQ, color: '#a7c7da', lat: -46, lon: 8 },
 ];
+const DESK_BY_ID = new Map(DESKS.map((d) => [d.id, d]));
+const HASH_ALIASES = { photos: 'images', workspace: 'hq', 'full-workspace': 'hq', 'job-rooms': 'workbench' };
+const PRESET_TURNS = [5, 15, 30];
 
-const BEACON_BY_ID = new Map(BEACONS.map((b) => [b.id, b]));
-const BEACON_LINKS = [
-  ['tasks', 'notes'],
-  ['notes', 'workbench'],
-  ['workbench', 'images'],
-  ['images', 'tasks'],
-  ['links', 'notes'],
-  ['links', 'hq'],
-  ['hq', 'tasks'],
-  ['hq', 'images'],
-];
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => Array.from(el.querySelectorAll(s));
+const root = document.documentElement;
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+const coarsePointer = window.matchMedia('(pointer: coarse)');
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
-// ---------------------------------------------------------------- Spin state (synced with Spider & tabs)
-let spin = SP.normSpin(readLocal());
+function load(key, fallback) {
+  try { const v = localStorage.getItem(key); return v == null ? fallback : JSON.parse(v); } catch (e) { return fallback; }
+}
+function save(key, value) {
+  try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) { /* private mode */ }
+}
+
+// ------------------------------------------------------------------ preferences
+const prefs = Object.assign({ visits: 0, last: null, seen: [], orbitDone: false, labels: true }, load(PREFS_KEY, {}) || {});
+prefs.visits = (Number(prefs.visits) || 0) + 1;
+prefs.seen = Array.isArray(prefs.seen) ? prefs.seen.filter((id) => DESK_BY_ID.has(id)) : [];
+save(PREFS_KEY, prefs);
+
+let calm = (() => {
+  const stored = load(CALM_KEY, null);
+  return stored === null ? reducedMotion.matches : stored === 1 || stored === '1' || stored === true;
+})();
+
+// ------------------------------------------------------------------ toast and announcements
+let toastTimer = null;
+function toast(text, ms = 2800) {
+  const el = $('#toast');
+  el.textContent = text;
+  el.hidden = false;
+  el.classList.remove('is-hiding');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    el.classList.add('is-hiding');
+    toastTimer = setTimeout(() => { el.hidden = true; }, 220);
+  }, ms);
+}
+function announce(text) {
+  const el = $('#globe-sr');
+  el.textContent = '';
+  setTimeout(() => { el.textContent = text; }, 30);
+}
+
+// ------------------------------------------------------------------ spin state, shared with Spider and other tabs
+let spin = SP.normSpin(load(LOCAL, null));
 let spinTurns = SP.turnsDone(spin);
 let spinLine = '';
 let linked = false;
 let spiderVersion = '';
 let bridgeChecking = true;
 let handshakeTimer = null;
-
-function readLocal() {
-  try { return JSON.parse(localStorage.getItem(LOCAL)); } catch (e) { return null; }
-}
-
-function writeLocal(s) {
-  try { localStorage.setItem(LOCAL, JSON.stringify(s)); } catch (e) { /* private mode */ }
-}
 
 const post = (type, state) => window.postMessage({ channel: CH, from: 'site', type, state }, location.origin);
 
@@ -136,8 +95,9 @@ function applySpin(s) {
   if (x.at < spin.at) return false;
   spin = x;
   spinTurns = SP.turnsDone(spin);
-  writeLocal(spin);
+  save(LOCAL, spin);
   renderSpin(true);
+  wake();
   return true;
 }
 
@@ -148,16 +108,6 @@ function setSpin(patch, by = 'SPHERE website') {
   return next;
 }
 
-function syncPresetHighlights() {
-  $$('[data-rpm-preset]').forEach((btn) => {
-    btn.classList.toggle('active', Number(btn.dataset.rpmPreset) === spin.rpm);
-  });
-  $$('[data-turns-preset]').forEach((btn) => {
-    const val = SP.parseTurns(btn.dataset.turnsPreset);
-    btn.classList.toggle('active', val === spin.target);
-  });
-}
-
 function renderSpin(full) {
   const line = SP.describeSpin(spin);
   if (line !== spinLine) {
@@ -165,74 +115,54 @@ function renderSpin(full) {
     $('#spinstate').textContent = line;
   }
   const bar = $('#spinbar');
-  if (bar) {
-    const showBar = spin.target > 0;
-    bar.classList.toggle('hidden', !showBar);
-    if (showBar) {
-      const pct = Math.max(0, Math.min(100, (SP.turnsDone(spin) / spin.target) * 100));
-      bar.firstElementChild.style.width = pct.toFixed(1) + '%';
-    }
+  const showBar = spin.target > 0 && (spin.on || SP.turnsDone(spin) > 0);
+  bar.hidden = !showBar;
+  if (showBar) {
+    const pct = clamp((SP.turnsDone(spin) / spin.target) * 100, 0, 100);
+    bar.firstElementChild.style.width = pct.toFixed(1) + '%';
   }
   if (!full) return;
-  $('#spin').classList.toggle('on', spin.on);
-  $('#spin').setAttribute('aria-pressed', String(spin.on));
+  const spinBtn = $('#spin');
+  spinBtn.textContent = spin.on ? 'Restart' : 'Spin';
+  spinBtn.classList.toggle('is-on', spin.on);
   $('#spinstop').disabled = !spin.on;
-  $('#spindirname').textContent = spin.dir < 0 ? 'Left' : 'Right';
+  $('#spindirname').textContent = spin.dir < 0 ? 'left' : 'right';
   if (document.activeElement !== $('#spinspeed')) $('#spinspeed').value = String(spin.rpm);
   $('#spinrpm').textContent = String(spin.rpm);
-  if (document.activeElement !== $('#spinturns')) $('#spinturns').value = spin.target ? String(spin.target) : '';
+  if (document.activeElement !== $('#spinturns')) {
+    $('#spinturns').value = spin.target && !PRESET_TURNS.includes(spin.target) ? String(spin.target) : '';
+  }
   $('#spinby').textContent = spin.at
-    ? `Last change: ${spin.by || 'SPHERE'} · ${new Date(spin.at).toLocaleTimeString()}`
-    : 'Ready for manual or synced spin.';
-  syncPresetHighlights();
+    ? `Last changed by ${spin.by || 'SPHERE'} at ${new Date(spin.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.`
+    : 'Ready when you are.';
+  $$('[data-rpm-preset]').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.rpmPreset) === spin.rpm)));
+  $$('[data-turns-preset]').forEach((b) => b.setAttribute('aria-pressed', String(SP.parseTurns(b.dataset.turnsPreset) === spin.target)));
 }
 
-// ---------------------------------------------------------------- Honest Spider Bridge Handshake
+// ------------------------------------------------------------------ Spider handshake (honest: says linked only when Spider answers)
 function renderBridgeStatus() {
-  const linkEl = $('#link');
-  const spiderBadge = $('#layer-spider-status');
-  const summaryEl = $('#bridge-summary');
-
+  const chip = $('#link');
+  const summary = $('#bridge-summary');
   if (linked) {
     const ver = spiderVersion ? ` ${spiderVersion}` : '';
-    linkEl.className = 'link on';
-    linkEl.textContent = `Linked to Spider${ver} · Live Spin Sync`;
-    if (spiderBadge) {
-      spiderBadge.className = 'layer-badge ok';
-      spiderBadge.textContent = `Linked${ver}`;
-    }
-    if (summaryEl) {
-      summaryEl.textContent = `Connected to Spider${ver} in this browser. Any spin started here or on Spider's SPHERE tab stays locked in step.`;
-    }
+    chip.className = 'status-chip on';
+    chip.textContent = 'Linked';
+    summary.textContent = `Linked to Spider${ver} in this browser. A spin started here or on Spider’s SPHERE page shows up in both.`;
     return;
   }
-
   if (bridgeChecking) {
-    linkEl.className = 'link checking';
-    linkEl.textContent = 'Checking Spider bridge…';
-    if (spiderBadge) {
-      spiderBadge.className = 'layer-badge standby';
-      spiderBadge.textContent = 'Checking…';
-    }
+    chip.className = 'status-chip checking';
+    chip.textContent = 'Checking';
+    summary.textContent = 'Looking for the Spider extension in this browser.';
     return;
   }
-
-  linkEl.className = 'link off';
-  linkEl.textContent = 'Standalone · Local Browser Sync';
-  if (spiderBadge) {
-    spiderBadge.className = 'layer-badge standby';
-    spiderBadge.textContent = 'Not in this browser';
-  }
-  if (summaryEl) {
-    summaryEl.textContent = 'Running standalone: orbital spin syncs across tabs in this browser, and all Cloud HQ desks open directly with your login.';
-  }
+  chip.className = 'status-chip';
+  chip.textContent = 'Not in this browser';
+  summary.textContent = 'Spider isn’t running in this browser, so the spin syncs between tabs here instead. Every desk still opens normally.';
 }
 
 function probeSpiderBridge() {
-  if (linked) {
-    renderBridgeStatus();
-    return;
-  }
+  if (linked) { renderBridgeStatus(); return; }
   bridgeChecking = true;
   renderBridgeStatus();
   clearTimeout(handshakeTimer);
@@ -247,10 +177,7 @@ function probeSpiderBridge() {
 window.addEventListener('message', (e) => {
   const m = e.data;
   if (e.source !== window || !m || m.channel !== CH || m.from !== 'spider') return;
-  if (m.type === 'ready') {
-    post('hello');
-    return;
-  }
+  if (m.type === 'ready') { post('hello'); return; }
   if (m.type === 'state') {
     const first = !linked;
     linked = true;
@@ -270,13 +197,22 @@ window.addEventListener('storage', (e) => {
 
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && !linked) post('hello');
+  if (!document.hidden) wake();
 });
 
-// ---------------------------------------------------------------- Spin UI Controls
-$('#spin').onclick = () => setSpin({ on: true, restart: true, target: SP.parseTurns($('#spinturns').value) });
-$('#spinstop').onclick = () => setSpin({ on: false });
-$('#spindir').onclick = () => setSpin({ dir: -spin.dir });
-$('#spinreset').onclick = () => setSpin({ reset: true });
+// ------------------------------------------------------------------ spin drive controls
+function startSpin() {
+  const typed = $('#spinturns').value.trim();
+  setSpin({ on: true, restart: true, ...(typed ? { target: SP.parseTurns(typed) } : {}) });
+}
+function toggleSpin() {
+  if (spin.on) setSpin({ on: false });
+  else setSpin({ on: true, restart: true });
+}
+$('#spin').addEventListener('click', startSpin);
+$('#spinstop').addEventListener('click', () => setSpin({ on: false }));
+$('#spindir').addEventListener('click', () => setSpin({ dir: -spin.dir }));
+$('#spinreset').addEventListener('click', () => { setSpin({ reset: true }); toast('Spin drive reset.'); });
 
 let speedTimer = null;
 $('#spinspeed').addEventListener('input', () => {
@@ -293,833 +229,1025 @@ $('#spinturns').addEventListener('change', () => setSpin({ target: SP.parseTurns
 $('#spinturns').addEventListener('keydown', (e) => { if (e.key === 'Enter') e.target.blur(); });
 
 $$('[data-rpm-preset]').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    const rpm = SP.clampRpm(btn.dataset.rpmPreset);
-    $('#spinspeed').value = String(rpm);
-    setSpin({ rpm });
-  });
+  btn.addEventListener('click', () => setSpin({ rpm: SP.clampRpm(btn.dataset.rpmPreset) }));
 });
-
 $$('[data-turns-preset]').forEach((btn) => {
   btn.addEventListener('click', () => {
-    const target = SP.parseTurns(btn.dataset.turnsPreset);
-    $('#spinturns').value = target ? String(target) : '';
-    setSpin({ target });
+    $('#spinturns').value = '';
+    setSpin({ target: SP.parseTurns(btn.dataset.turnsPreset) });
   });
 });
 
 setInterval(() => {
-  if (SP.finished(spin)) setSpin({ on: false }, spin.by || 'SPHERE website');
+  if (SP.finished(spin)) {
+    setSpin({ on: false }, spin.by || 'SPHERE website');
+    toast(SP.describeSpin(spin));
+  }
 }, 500);
 
 $('#bridge-recheck').addEventListener('click', () => probeSpiderBridge());
-$('#bridge-guide-toggle').addEventListener('click', () => {
-  const guide = $('#bridge-guide');
-  const btn = $('#bridge-guide-toggle');
-  const open = guide.classList.toggle('hidden');
-  btn.setAttribute('aria-expanded', String(!open));
-});
 
-// ---------------------------------------------------------------- Calm Mode
-const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
-let calmMode = false;
-try {
-  const storedCalm = localStorage.getItem(CALM_KEY);
-  calmMode = storedCalm === null ? reducedMotionQuery.matches : storedCalm === '1';
-} catch (e) {
-  calmMode = reducedMotionQuery.matches;
-}
-
+// ------------------------------------------------------------------ calm mode
 function renderCalm() {
-  const btn = $('#calm-toggle');
-  if (btn) btn.setAttribute('aria-pressed', String(calmMode));
+  root.classList.toggle('calm', calm);
+  $('#calm-toggle').setAttribute('aria-pressed', String(calm));
 }
-
-$('#calm-toggle').addEventListener('click', () => {
-  calmMode = !calmMode;
-  try { localStorage.setItem(CALM_KEY, calmMode ? '1' : '0'); } catch (e) { /* ignore */ }
+function toggleCalm() {
+  calm = !calm;
+  save(CALM_KEY, calm ? 1 : 0);
   renderCalm();
-});
+  toast(calm ? 'Calm mode on: fewer effects, same controls.' : 'Calm mode off.');
+  wake();
+}
+$('#calm-toggle').addEventListener('click', toggleCalm);
 renderCalm();
 
-// ---------------------------------------------------------------- 3D Spherical Geometry & Projection
+// ------------------------------------------------------------------ sphere geometry
 const canvas = $('#globe');
 const ctx = canvas.getContext('2d');
-let W = 0, H = 0, DPR = 1;
-let yaw = 0.4, pitch = -0.35, zoom = 1.0;
+const RING_K = 1.36;      // graduated ring radius, in sphere radii
+const ORBIT_K = 1.17;     // construction orbit
+const HOME = { yaw: -4 * DEG, pitch: 0.36 };
+const DRIFT = (0.6 * TAU) / 60000;   // idle drift: 0.6 turns a minute, in radians per ms
+
+let W = 0, H = 0, DPR = 1, S = 0, sf = 1;
+let yaw = HOME.yaw, pitch = HOME.pitch, zoom = 1;
+let cY = 1, sY = 0, cP = 1, sP = 0;
 let velYaw = 0, velPitch = 0;
-let camGoal = null;             // { yaw, pitch } smooth glide when focusing a beacon
+let camGoal = null;
 let drag = null;
-let showLabels = true;
+let pinch = null;
+const pointers = new Map();
+let showLabels = prefs.labels !== false;
 let selectedId = null;
 let hoverId = null;
-let projectedBeacons = [];
-let firstFrameDrawn = false;
+let previewId = null;
+let projected = [];
+let lockPulse = null;
+let pirouette = null;
+let shooting = null;
+let nextShootingAt = performance.now() + 60000 + Math.random() * 90000;
+let introStart = null;
 
-const deg2rad = (d) => (d * Math.PI) / 180;
-const P = (lat, lon) => {
-  const a = deg2rad(lat), b = deg2rad(lon);
-  return [Math.cos(a) * Math.sin(b), Math.sin(a), Math.cos(a) * Math.cos(b)];
+const P = (lat, lon, k = 1) => {
+  const a = lat * DEG, b = lon * DEG;
+  return [k * Math.cos(a) * Math.sin(b), k * Math.sin(a), k * Math.cos(a) * Math.cos(b)];
 };
 
-function slerpVec(u, v, t) {
-  const dot = Math.max(-1, Math.min(1, u[0] * v[0] + u[1] * v[1] + u[2] * v[2]));
-  const omega = Math.acos(dot);
-  if (omega < 1e-4) return u;
-  const sinO = Math.sin(omega);
-  const a = Math.sin((1 - t) * omega) / sinO;
-  const b = Math.sin(t * omega) / sinO;
-  return [u[0] * a + v[0] * b, u[1] * a + v[1] * b, u[2] * a + v[2] * b];
-}
-
-// Latitude parallels & great-circle meridians
-const gridRings = [];
+// Parallels and meridians
+const GRID = [];
 for (let lat = -60; lat <= 60; lat += 30) {
   const ring = [];
-  for (let lon = 0; lon <= 360; lon += 6) ring.push(P(lat, lon));
-  gridRings.push(ring);
+  for (let lon = 0; lon <= 360; lon += 4) ring.push(P(lat, lon));
+  GRID.push(ring);
 }
 for (let lon = 0; lon < 180; lon += 30) {
-  const l = deg2rad(lon), ring = [];
-  for (let a = 0; a <= 360; a += 6) {
-    const t = deg2rad(a);
+  const ring = [];
+  for (let a = 0; a <= 360; a += 4) {
+    const t = a * DEG, l = lon * DEG;
     ring.push([Math.cos(t) * Math.sin(l), Math.sin(t), Math.cos(t) * Math.cos(l)]);
   }
-  gridRings.push(ring);
+  GRID.push(ring);
 }
-
-// Inclined orbital tracks (1.14R outer halo rings)
-function buildInclinedOrbit(tiltX, tiltZ, radiusScale) {
-  const cx = Math.cos(tiltX), sx = Math.sin(tiltX);
-  const cz = Math.cos(tiltZ), sz = Math.sin(tiltZ);
-  const pts = [];
-  for (let a = 0; a <= 360; a += 5) {
-    const rad = deg2rad(a);
-    const x0 = Math.cos(rad) * radiusScale;
-    const z0 = Math.sin(rad) * radiusScale;
+// Graduated ring in the equator plane: circle plus ticks every 5 degrees
+const RING = [];
+for (let lon = 0; lon <= 360; lon += 3) RING.push(P(0, lon, RING_K));
+const TICKS = [];
+for (let lon = 0; lon < 360; lon += 5) {
+  const major = lon % 30 === 0, mid = lon % 10 === 0;
+  const len = major ? 0.085 : mid ? 0.05 : 0.03;
+  TICKS.push({ lon, major, a: P(0, lon, RING_K), b: P(0, lon, RING_K + len), label: String((360 - lon) % 360) });
+}
+// One inclined construction orbit (drawn as a chain line)
+const ORBIT = [];
+{
+  const tx = 0.46, tz = -0.32;
+  const cx = Math.cos(tx), sx = Math.sin(tx), cz = Math.cos(tz), sz = Math.sin(tz);
+  for (let a = 0; a <= 360; a += 3) {
+    const r = a * DEG;
+    const x0 = Math.cos(r) * ORBIT_K, z0 = Math.sin(r) * ORBIT_K;
     const y1 = -z0 * sx, z1 = z0 * cx;
-    const x2 = x0 * cz - y1 * sz, y2 = x0 * sz + y1 * cz;
-    pts.push([x2, y2, z1]);
+    ORBIT.push([x0 * cz - y1 * sz, x0 * sz + y1 * cz, z1]);
   }
-  return pts;
 }
-const OUTER_ORBITS = [
-  buildInclinedOrbit(0.42, -0.22, 1.13),
-  buildInclinedOrbit(-0.55, 0.38, 1.08),
-];
-
-// Attach 3D unit vectors to the 6 primary system beacons
-const beaconNodes = BEACONS.map((b) => Object.assign({}, b, { p: P(b.lat, b.lon) }));
-const beaconNodeById = new Map(beaconNodes.map((b) => [b.id, b]));
-
-// Geodesic arcs connecting beacons across the sphere surface
-const geodesicArcs = BEACON_LINKS.map(([aid, bid]) => {
-  const a = beaconNodeById.get(aid).p;
-  const b = beaconNodeById.get(bid).p;
-  const pts = [];
-  const steps = 26;
-  for (let i = 0; i <= steps; i++) pts.push(slerpVec(a, b, i / steps));
-  return { aid, bid, pts };
-});
-
-// Subtle harmonic relay satellites (Fibonacci sphere)
-const SAT_COLORS = ['#56ccf2', '#f5b841', '#34d399', '#93c5fd', '#fb923c', '#bef264'];
-const N_SATS = 24;
-const satellites = Array.from({ length: N_SATS }, (_, i) => ({
-  p: P((Math.asin((2 * (i + 0.5)) / N_SATS - 1) * 180) / Math.PI, i * 137.508),
-  c: SAT_COLORS[i % SAT_COLORS.length],
-  r: 1.8 + (i % 3) * 0.65,
-}));
-
-const STARS = Array.from({ length: 105 }, (_, i) => ({
-  x: ((i * 73.137) % 100) / 100,
+const AXIS = [[0, -1.24, 0], [0, 1.24, 0]];
+const NODES = DESKS.map((d) => Object.assign({}, d, { p: P(d.lat, d.lon) }));
+// Background stars, deterministic so the sky doesn't reshuffle on reload
+const STARS = Array.from({ length: 78 }, (_, i) => ({
+  x: ((i * 73.137 + 11) % 100) / 100,
   y: ((i * 41.913 + 17) % 100) / 100,
-  r: 0.45 + (i % 3) * 0.42,
-  a: 0.12 + (i % 5) * 0.075,
-  p: i * 0.7,
+  r: 0.5 + (i % 3) * 0.38,
+  a: 0.14 + (i % 5) * 0.07,
+  ph: i * 0.7,
 }));
+
+function project(v) {
+  const x = v[0], y = v[1], z = v[2];
+  const x1 = x * cY - z * sY;
+  const z1 = x * sY + z * cY;
+  return [x1, y * cP - z1 * sP, y * sP + z1 * cP];
+}
 
 function resize() {
-  DPR = Math.min(2, window.devicePixelRatio || 1);
   const r = canvas.getBoundingClientRect();
-  W = Math.max(240, r.width);
-  H = Math.max(240, r.height);
+  if (!r.width || !r.height) return;
+  // Phones get a slightly lower canvas resolution: sharp enough, cheaper to draw
+  DPR = Math.min(Math.min(r.width, r.height) < 480 ? 1.75 : 2, window.devicePixelRatio || 1);
+  W = r.width;
+  H = r.height;
+  S = Math.min(W, H);
+  sf = clamp(S / 640, 0.55, 1.2);
   canvas.width = Math.round(W * DPR);
   canvas.height = Math.round(H * DPR);
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  wake();
 }
 
-function project([x, y, z]) {
-  const cy = Math.cos(yaw), sy = Math.sin(yaw);
-  const cp = Math.cos(pitch), sp = Math.sin(pitch);
-  const x1 = x * cy - z * sy;
-  const z1 = x * sy + z * cy;
-  const y2 = y * cp - z1 * sp;
-  const z2 = y * sp + z1 * cp;
-  return [x1, y2, z2];
-}
+// ------------------------------------------------------------------ drawing
+function motionOK() { return !calm && !reducedMotion.matches; }
+function easeOut(t) { return 1 - Math.pow(1 - t, 3); }
+function easeInOut(t) { return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
 
-function wrapAngleDelta(targetYaw, currentYaw) {
-  let d = (targetYaw - currentYaw) % (Math.PI * 2);
-  if (d > Math.PI) d -= Math.PI * 2;
-  if (d < -Math.PI) d += Math.PI * 2;
-  return d;
-}
-
-// ---------------------------------------------------------------- Inspector & Dock Sync
-function updateInspector(id) {
-  const active = BEACON_BY_ID.get(id) || null;
-  $$('.desk-card').forEach((card) => {
-    card.classList.toggle('active', card.dataset.beaconId === id);
-  });
-
-  if (!active) {
-    $('#inspector-eyebrow').textContent = 'Orbital Overview';
-    $('#inspector-dot').style.setProperty('--beacon-color', '#56ccf2');
-    $('#inspector-key').textContent = 'Key 1–6';
-    $('#inspector-title').textContent = 'All 6 Cloud HQ Routes Ready';
-    $('#inspector-desc').textContent = 'Select any glowing beacon on SPHERE—or hover a desk card below—to align its orbital vector and inspect its workspace route.';
-    $('#inspector-meta').innerHTML = '<span class="meta-pill">Private Sign-In Protected</span><span class="meta-pill">Zero Public Secrets</span>';
-    $('#inspector-open').href = 'https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site';
-    $('#inspector-open-label').textContent = 'Open Full Workspace & Dust';
-    $('#inspector-subroute').classList.add('hidden');
-    $('#hud-active-orbit').textContent = '◎ Core Orbit · Drag or press 1–6';
-    return;
+// Stroke many segments, bucketed by depth so each bucket is one path.
+function strokeSegments(lines, frontOnly, opts) {
+  const buckets = [[], [], [], [], []];   // 0: hidden (back), 1..4: front by depth
+  for (const pts of lines) {
+    let prev = null;
+    for (const v of pts) {
+      const q = project(v);
+      if (prev) {
+        const z = (prev[2] + q[2]) / 2;
+        const b = z < 0 ? 0 : 1 + Math.min(3, Math.floor(z * 4));
+        if (!(frontOnly && b === 0)) buckets[b].push(prev, q);
+      }
+      prev = q;
+    }
   }
-
-  $('#inspector-eyebrow').textContent = active.eyebrow;
-  $('#inspector-dot').style.setProperty('--beacon-color', active.color);
-  $('#inspector-key').textContent = `Key ${active.key}`;
-  $('#inspector-title').textContent = active.name;
-  $('#inspector-desc').textContent = active.desc;
-  $('#inspector-meta').innerHTML = active.meta.map((m) => `<span class="meta-pill">${m}</span>`).join('');
-  $('#inspector-open').href = active.url;
-  $('#inspector-open-label').textContent = active.ctaLabel;
-
-  const sub = $('#inspector-subroute');
-  if (active.subUrl) {
-    sub.href = active.subUrl;
-    sub.classList.remove('hidden');
-  } else {
-    sub.classList.add('hidden');
+  const { cx, cy, R } = opts;
+  for (let b = 0; b < 5; b++) {
+    const segs = buckets[b];
+    if (!segs.length) continue;
+    ctx.beginPath();
+    for (let i = 0; i < segs.length; i += 2) {
+      ctx.moveTo(cx + segs[i][0] * R, cy - segs[i][1] * R);
+      ctx.lineTo(cx + segs[i + 1][0] * R, cy - segs[i + 1][1] * R);
+    }
+    if (b === 0) {
+      ctx.setLineDash(opts.hiddenDash);
+      ctx.strokeStyle = opts.hiddenColor;
+    } else {
+      ctx.setLineDash(opts.dash || []);
+      ctx.strokeStyle = opts.color(b);
+    }
+    ctx.stroke();
   }
-  $('#hud-active-orbit').textContent = `◎ Locked: ${active.name} (${active.routeLabel})`;
+  ctx.setLineDash([]);
 }
 
-function focusBeacon(id, opts = {}) {
-  const b = beaconNodeById.get(id);
-  if (!b) {
-    selectedId = null;
-    camGoal = null;
-    updateInspector(null);
-    return null;
+// Split a closed path into back and front halves by depth.
+function strokeHalf(pts, wantFront, cx, cy, R) {
+  ctx.beginPath();
+  let pen = false;
+  let prev = project(pts[0]);
+  for (let i = 1; i < pts.length; i++) {
+    const q = project(pts[i]);
+    const front = (prev[2] + q[2]) / 2 >= 0;
+    if (front === wantFront) {
+      if (!pen) { ctx.moveTo(cx + prev[0] * R, cy - prev[1] * R); pen = true; }
+      ctx.lineTo(cx + q[0] * R, cy - q[1] * R);
+    } else {
+      pen = false;
+    }
+    prev = q;
   }
-  selectedId = b.id;
-  updateInspector(b.id);
-  if (opts.glide !== false && !spin.on) {
-    // Rotate sphere so beacon [x,y,z] faces camera +Z
-    const goalYaw = -deg2rad(b.lon);
-    const goalPitch = Math.max(-1.15, Math.min(1.15, -deg2rad(b.lat) * 0.85));
-    camGoal = { yaw: yaw + wrapAngleDelta(goalYaw, yaw), pitch: goalPitch };
-    velYaw = 0;
-    velPitch = 0;
-  }
-  const sr = $('#globe-sr-status');
-  if (sr && opts.announce !== false) {
-    sr.textContent = `Focused ${b.name}. ${b.desc}`;
-  }
-  return b;
+  ctx.stroke();
 }
 
-$$('[data-beacon-id]').forEach((el) => {
-  const id = el.dataset.beaconId;
-  el.addEventListener('pointerenter', () => {
-    hoverId = id;
-    if (!selectedId) updateInspector(id);
-  });
-  el.addEventListener('pointerleave', () => {
-    if (hoverId === id) hoverId = null;
-    if (!selectedId) updateInspector(null);
-  });
-  el.addEventListener('focus', () => {
-    hoverId = id;
-    if (!selectedId) updateInspector(id);
-  });
-  el.addEventListener('blur', () => {
-    if (hoverId === id) hoverId = null;
-    if (!selectedId) updateInspector(null);
-  });
-});
-
-// ---------------------------------------------------------------- Telemetry Readout
-let lastTelUpdate = 0;
-function updateTelemetry(now) {
-  if (now - lastTelUpdate < 90) return;
-  lastTelUpdate = now;
-  const normDeg = (((Math.round((yaw * 180) / Math.PI) % 360) + 360) % 360);
-  const pitchDeg = Math.round((pitch * 180) / Math.PI);
-  $('#tel-yaw').textContent = String(normDeg).padStart(3, '0') + '°';
-  $('#tel-pitch').textContent = (pitchDeg >= 0 ? '+' : '') + pitchDeg + '°';
-  $('#hud-zoom-readout').textContent = zoom.toFixed(2) + '×';
+function drawStars(now, cx, cy, R) {
+  const parX = motionOK() ? -yaw * 14 : 0;
+  const parY = motionOK() ? pitch * 10 : 0;
+  for (const s of STARS) {
+    const sx = (((s.x * W + parX) % W) + W) % W;
+    const sy = (((s.y * H + parY) % H) + H) % H;
+    if (Math.hypot(sx - cx, sy - cy) < R * 1.02) continue;
+    const tw = motionOK() ? 0.65 + 0.35 * Math.sin(now * 0.0011 + s.ph) : 0.8;
+    ctx.fillStyle = `rgba(214, 228, 240, ${(s.a * tw).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.arc(sx, sy, s.r, 0, TAU);
+    ctx.fill();
+  }
 }
 
-// ---------------------------------------------------------------- Canvas Rendering
-function draw(t = 0) {
-  const R = Math.min(W, H) * 0.355 * zoom;
-  const cx = W / 2;
-  const cy = H / 2;
+function drawShootingStar(now) {
+  if (!shooting) return;
+  const t = (now - shooting.start) / 900;
+  if (t >= 1) { shooting = null; return; }
+  const k = easeOut(t);
+  const hx = shooting.x + shooting.dx * k, hy = shooting.y + shooting.dy * k;
+  const tail = 0.18;
+  const tx = shooting.x + shooting.dx * Math.max(0, k - tail), ty = shooting.y + shooting.dy * Math.max(0, k - tail);
+  const g = ctx.createLinearGradient(tx, ty, hx, hy);
+  g.addColorStop(0, 'rgba(232, 239, 244, 0)');
+  g.addColorStop(1, `rgba(232, 239, 244, ${(0.85 * (1 - t)).toFixed(3)})`);
+  ctx.strokeStyle = g;
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(tx, ty);
+  ctx.lineTo(hx, hy);
+  ctx.stroke();
+}
+
+function readingDeg() {
+  return Math.round(((((-yaw / DEG) % 360) + 360) % 360)) % 360;
+}
+
+function drawDigitsCentered(text, x, y, size, color) {
+  // Fixed-width cells so the reading doesn't wobble as digits change.
+  ctx.font = `700 ${size}px "Big Shoulders Display", "Arial Narrow", sans-serif`;
+  ctx.fillStyle = color;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const cell = size * 0.52;
+  const start = x - (cell * text.length) / 2 + cell / 2;
+  for (let i = 0; i < text.length; i++) ctx.fillText(text[i], start + i * cell, y);
+}
+
+function draw(now) {
+  const cx = W / 2, cy = H / 2;
+  const R = S * 0.3 * zoom;
+  const intro = introStart === null ? 1 : clamp((now - introStart) / 1300, 0, 1);
+  const lw = Math.max(1, 1.1 * sf);
   ctx.clearRect(0, 0, W, H);
 
-  // 1. Parallax deep-space starfield
-  const parX = calmMode ? 0 : Math.sin(yaw) * 10;
-  const parY = calmMode ? 0 : Math.sin(pitch) * 8;
-  for (const s of STARS) {
-    const tw = calmMode ? 0.72 : 0.62 + 0.38 * Math.sin(t * 0.0011 + s.p);
-    const sx = ((s.x * W + parX) % W + W) % W;
-    const sy = ((s.y * H + parY) % H + H) % H;
-    ctx.fillStyle = `rgba(205, 224, 252, ${(s.a * tw).toFixed(3)})`;
-    ctx.beginPath();
-    ctx.arc(sx, sy, s.r, 0, Math.PI * 2);
-    ctx.fill();
-  }
+  drawStars(now, cx, cy, R);
+  drawShootingStar(now);
 
-  // 2. Volumetric sphere atmosphere & Fresnel rim
-  const atmo = ctx.createRadialGradient(cx - R * 0.18, cy - R * 0.2, R * 0.05, cx, cy, R * 1.32);
-  atmo.addColorStop(0, 'rgba(86, 204, 242, 0.13)');
-  atmo.addColorStop(0.58, 'rgba(28, 72, 138, 0.09)');
-  atmo.addColorStop(1, 'rgba(8, 18, 38, 0)');
-  ctx.fillStyle = atmo;
-  ctx.fillRect(0, 0, W, H);
+  // Back halves of the ring, orbit and axis go behind the sphere body.
+  ctx.lineWidth = lw;
+  ctx.strokeStyle = 'rgba(232, 239, 244, 0.13)';
+  ctx.setLineDash([]);
+  strokeHalf(RING, false, cx, cy, R);
+  ctx.strokeStyle = 'rgba(231, 195, 94, 0.18)';
+  ctx.setLineDash([14 * sf, 4 * sf, 3 * sf, 4 * sf]);
+  strokeHalf(ORBIT, false, cx, cy, R);
+  ctx.setLineDash([]);
 
-  ctx.strokeStyle = 'rgba(138, 192, 248, 0.18)';
-  ctx.lineWidth = 1.15;
+  // Atmosphere and body
+  const atm = ctx.createRadialGradient(cx, cy, R * 0.97, cx, cy, R * 1.16);
+  atm.addColorStop(0, 'rgba(167, 199, 218, 0.2)');
+  atm.addColorStop(1, 'rgba(167, 199, 218, 0)');
+  ctx.fillStyle = atm;
   ctx.beginPath();
-  ctx.arc(cx, cy, R, 0, Math.PI * 2);
+  ctx.arc(cx, cy, R * 1.16, 0, TAU);
+  ctx.fill();
+
+  const body = ctx.createRadialGradient(cx - R * 0.38, cy - R * 0.44, R * 0.06, cx, cy, R * 1.02);
+  body.addColorStop(0, '#20507b');
+  body.addColorStop(0.5, '#143a5e');
+  body.addColorStop(1, '#0a1d31');
+  ctx.fillStyle = body;
+  ctx.beginPath();
+  ctx.arc(cx, cy, R, 0, TAU);
+  ctx.fill();
+
+  // Grid: dashed hidden lines on the far side, solid lines in front
+  ctx.lineWidth = lw * 0.9;
+  strokeSegments(GRID, false, {
+    cx, cy, R,
+    hiddenDash: [2.5 * sf, 4.5 * sf],
+    hiddenColor: 'rgba(232, 239, 244, 0.1)',
+    color: (b) => `rgba(232, 239, 244, ${(0.1 + b * 0.075).toFixed(3)})`,
+  });
+
+  // Limb
+  ctx.lineWidth = lw * 1.2;
+  ctx.strokeStyle = 'rgba(232, 239, 244, 0.5)';
+  ctx.beginPath();
+  ctx.arc(cx, cy, R, 0, TAU);
   ctx.stroke();
 
-  // 3. Outer inclined orbital tracks
-  ctx.lineWidth = 1;
-  for (const orbit of OUTER_ORBITS) {
-    for (let i = 1; i < orbit.length; i++) {
-      const a = project(orbit[i - 1]);
-      const b = project(orbit[i]);
-      const depth = ((a[2] + b[2]) * 0.5 + 1.2) / 2.4;
-      ctx.strokeStyle = `rgba(245, 184, 65, ${(0.03 + 0.16 * Math.max(0, depth)).toFixed(3)})`;
-      ctx.beginPath();
-      ctx.moveTo(cx + a[0] * R, cy - a[1] * R);
-      ctx.lineTo(cx + b[0] * R, cy - b[1] * R);
-      ctx.stroke();
+  // Spin axis as a center line (long-short dash)
+  ctx.lineWidth = lw;
+  ctx.strokeStyle = 'rgba(232, 239, 244, 0.28)';
+  ctx.setLineDash([16 * sf, 4 * sf, 3 * sf, 4 * sf]);
+  const a0 = project(AXIS[0]), a1 = project(AXIS[1]);
+  ctx.beginPath();
+  ctx.moveTo(cx + a0[0] * R, cy - a0[1] * R);
+  ctx.lineTo(cx + a1[0] * R, cy - a1[1] * R);
+  ctx.stroke();
+
+  // Front halves of the orbit and the ring
+  ctx.strokeStyle = 'rgba(231, 195, 94, 0.42)';
+  ctx.setLineDash([14 * sf, 4 * sf, 3 * sf, 4 * sf]);
+  strokeHalf(ORBIT, true, cx, cy, R);
+  ctx.setLineDash([]);
+  ctx.strokeStyle = 'rgba(232, 239, 244, 0.55)';
+  ctx.lineWidth = lw * 1.1;
+  strokeHalf(RING, true, cx, cy, R);
+
+  // Ticks and numerals on the graduated ring (they sweep in on first load)
+  const tickCount = Math.floor(intro * TICKS.length);
+  const numSize = Math.max(12, Math.round(13 * sf));
+  const smallDial = S < 460;
+  ctx.font = `600 ${numSize}px "Big Shoulders Display", "Arial Narrow", sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const yawDeg = yaw / DEG;
+  for (let i = 0; i < tickCount; i++) {
+    const t = TICKS[i];
+    const qa = project(t.a), qb = project(t.b);
+    const front = qa[2] >= 0;
+    ctx.strokeStyle = front ? `rgba(232, 239, 244, ${t.major ? 0.8 : 0.5})` : 'rgba(232, 239, 244, 0.14)';
+    ctx.lineWidth = t.major ? lw * 1.3 : lw;
+    ctx.beginPath();
+    ctx.moveTo(cx + qa[0] * R, cy - qa[1] * R);
+    ctx.lineTo(cx + qb[0] * R, cy - qb[1] * R);
+    ctx.stroke();
+    // Numbers near the index mark are left out: the reading there says it
+    const fromIndex = Math.abs(((((t.lon - yawDeg) % 360) + 540) % 360) - 180);
+    if (t.major && front && fromIndex > 20 && (!smallDial || t.lon % 60 === 0)) {
+      const lx = cx + qb[0] * R, ly = cy - qb[1] * R;
+      const dx = lx - cx, dy = ly - cy, d = Math.hypot(dx, dy) || 1;
+      const off = numSize * 0.95;
+      ctx.fillStyle = `rgba(232, 239, 244, ${(0.35 + 0.55 * qa[2]).toFixed(3)})`;
+      ctx.fillText(t.label, lx + (dx / d) * off, ly + (dy / d) * off);
     }
   }
 
-  // 4. Geodesic latitude & meridian wireframe
-  for (const ring of gridRings) {
-    for (let i = 1; i < ring.length; i++) {
-      const a = project(ring[i - 1]);
-      const b = project(ring[i]);
-      const depth = ((a[2] + b[2]) / 2 + 1) / 2;
-      ctx.strokeStyle = `rgba(154, 202, 248, ${(0.035 + 0.24 * depth).toFixed(3)})`;
-      ctx.beginPath();
-      ctx.moveTo(cx + a[0] * R, cy - a[1] * R);
-      ctx.lineTo(cx + b[0] * R, cy - b[1] * R);
-      ctx.stroke();
-    }
+  // Index mark and angle reading at the front of the ring, like a rotary table
+  const frontY = cy + sP * RING_K * R;
+  const open = Math.abs(sP) > 0.14;
+  const readSize = Math.max(18, Math.round(22 * sf));
+  if (intro >= 1) {
+    const dirY = sP >= 0 ? 1 : -1;
+    const tip = open ? frontY + dirY * 3 * sf : cy + dirY * R * 1.42;
+    ctx.fillStyle = '#e7c35e';
+    ctx.beginPath();
+    ctx.moveTo(cx, tip);
+    ctx.lineTo(cx - 6 * sf - 1, tip + dirY * (10 * sf + 2));
+    ctx.lineTo(cx + 6 * sf + 1, tip + dirY * (10 * sf + 2));
+    ctx.closePath();
+    ctx.fill();
+    const ry = clamp(tip + dirY * (10 * sf + 4 + readSize * 0.62), readSize, H - readSize);
+    const plateW = readSize * 2.5, plateH = readSize * 1.2;
+    ctx.fillStyle = 'rgba(11, 31, 51, 0.86)';
+    ctx.fillRect(cx - plateW / 2, ry - plateH / 2, plateW, plateH);
+    drawDigitsCentered(String(readingDeg()).padStart(3, '0') + '°', cx, ry + 1, readSize, '#e7c35e');
   }
 
-  // 5. Geodesic inter-beacon routes + subtle traveling light packets
-  const focusTarget = hoverId || selectedId;
-  for (let idx = 0; idx < geodesicArcs.length; idx++) {
-    const arc = geodesicArcs[idx];
-    const highlighted = focusTarget && (arc.aid === focusTarget || arc.bid === focusTarget);
-    ctx.lineWidth = highlighted ? 1.65 : 1.05;
-    for (let i = 1; i < arc.pts.length; i++) {
-      const a = project(arc.pts[i - 1]);
-      const b = project(arc.pts[i]);
-      const depth = Math.max(0, ((a[2] + b[2]) / 2 + 1) / 2);
-      const alpha = highlighted ? 0.16 + 0.58 * depth : 0.04 + 0.18 * depth;
-      ctx.strokeStyle = highlighted
-        ? `rgba(86, 204, 242, ${alpha.toFixed(3)})`
-        : `rgba(190, 220, 255, ${alpha.toFixed(3)})`;
+  // Desks: numbered balloons with leader lines, hidden ones dashed
+  const balloonR = Math.max(11, 13.5 * sf);
+  const keySize = Math.max(13, Math.round(16 * sf));
+  const labelSize = Math.max(12, Math.round(14 * sf));
+  const labelsOn = showLabels && S >= 420;
+  projected = NODES.map((d) => {
+    const q = project(d.p);
+    return { d, q, sx: cx + q[0] * R, sy: cy - q[1] * R };
+  }).sort((u, v) => u.q[2] - v.q[2]);
+
+  projected.forEach((item, order) => {
+    const { d, q, sx, sy } = item;
+    const appear = introStart === null ? 1 : clamp((intro - 0.35 - order * 0.07) / 0.25, 0, 1);
+    item.visible = false;
+    if (appear <= 0) return;
+    const selected = d.id === selectedId;
+    const hot = selected || d.id === hoverId || d.id === previewId;
+    ctx.globalAlpha = appear;
+
+    if (q[2] < -0.04) {
+      // Hidden desk: a dashed outline where it sits on the far side
+      ctx.setLineDash([2 * sf, 3 * sf]);
+      ctx.strokeStyle = d.color;
+      ctx.globalAlpha = appear * (hot ? 0.9 : 0.5);
+      ctx.lineWidth = lw;
       ctx.beginPath();
-      ctx.moveTo(cx + a[0] * R, cy - a[1] * R);
-      ctx.lineTo(cx + b[0] * R, cy - b[1] * R);
+      ctx.arc(sx, sy, Math.max(4, 5 * sf), 0, TAU);
       ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
+      return;
     }
 
-    if (!calmMode && (spin.on || highlighted)) {
-      const phase = ((t * 0.00042 + idx * 0.19) % 1);
-      const pIdx = Math.min(arc.pts.length - 1, Math.floor(phase * arc.pts.length));
-      const pq = project(arc.pts[pIdx]);
-      if (pq[2] > -0.2) {
-        ctx.fillStyle = highlighted ? '#f5b841' : '#7dd3fc';
+    // Leader direction: outward from the center of the sphere
+    let vx = sx - cx, vy = sy - cy;
+    const dist = Math.hypot(vx, vy);
+    if (dist < 2) { vx = 0.7; vy = -0.7; } else { vx /= dist; vy /= dist; }
+    const lead = (24 + 16 * (1 - Math.min(1, dist / R))) * sf + 6;
+    const bx = sx + vx * lead, by = sy + vy * lead;
+    item.bx = bx; item.by = by; item.br = balloonR;
+    item.visible = true;
+
+    // Surface point
+    ctx.fillStyle = d.color;
+    ctx.beginPath();
+    ctx.arc(sx, sy, Math.max(2.5, 3.4 * sf), 0, TAU);
+    ctx.fill();
+
+    // Leader line
+    ctx.strokeStyle = hot ? d.color : 'rgba(232, 239, 244, 0.7)';
+    ctx.lineWidth = lw;
+    ctx.beginPath();
+    ctx.moveTo(sx + vx * 4 * sf, sy + vy * 4 * sf);
+    ctx.lineTo(bx - vx * balloonR, by - vy * balloonR);
+    ctx.stroke();
+
+    // Lock pulse on the selected balloon
+    if (selected && lockPulse && motionOK()) {
+      const t = (now - lockPulse) / 650;
+      if (t < 1) {
+        ctx.strokeStyle = d.color;
+        ctx.globalAlpha = appear * (1 - t);
+        ctx.lineWidth = lw * 1.5;
         ctx.beginPath();
-        ctx.arc(cx + pq[0] * R, cy - pq[1] * R, highlighted ? 2.6 : 1.9, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.arc(bx, by, balloonR + 4 + 18 * easeOut(t) * sf, 0, TAU);
+        ctx.stroke();
+        ctx.globalAlpha = appear;
       }
     }
-  }
 
-  // 6. Caveman Focus Cloud HQ Core + radial tethers to focused beacon
-  const coreGlow = ctx.createRadialGradient(cx, cy, 2, cx, cy, 28);
-  coreGlow.addColorStop(0, 'rgba(86, 204, 242, 0.92)');
-  coreGlow.addColorStop(0.4, 'rgba(86, 204, 242, 0.28)');
-  coreGlow.addColorStop(1, 'rgba(86, 204, 242, 0)');
-  ctx.fillStyle = coreGlow;
-  ctx.beginPath();
-  ctx.arc(cx, cy, 28, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.fillStyle = '#e6f7ff';
-  ctx.beginPath();
-  ctx.arc(cx, cy, 5.5, 0, Math.PI * 2);
-  ctx.fill();
-
-  // 7. Harmonic relay satellites (depth sorted)
-  const satProj = satellites
-    .map((d) => ({ d, q: project(d.p) }))
-    .sort((u, v) => u.q[2] - v.q[2]);
-  for (const { d, q } of satProj) {
-    const k = (q[2] + 1) / 2;
-    ctx.globalAlpha = 0.16 + 0.52 * k;
-    ctx.fillStyle = d.c;
-    ctx.beginPath();
-    ctx.arc(cx + q[0] * R, cy - q[1] * R, d.r * (0.7 + 0.4 * k), 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.globalAlpha = 1;
-
-  // 8. Primary Interactive System Beacons (depth sorted)
-  projectedBeacons = beaconNodes
-    .map((b) => {
-      const q = project(b.p);
-      return {
-        b,
-        q,
-        sx: cx + q[0] * R,
-        sy: cy - q[1] * R,
-      };
-    })
-    .sort((u, v) => u.q[2] - v.q[2]);
-
-  for (const item of projectedBeacons) {
-    const { b, q, sx, sy } = item;
-    const depth = (q[2] + 1) / 2;
-    const isSelected = b.id === selectedId;
-    const isHover = b.id === hoverId;
-    const isActive = isSelected || isHover;
-
-    // Radial tether from Core when active
-    if (isActive) {
-      ctx.save();
-      ctx.setLineDash([4, 4]);
-      ctx.strokeStyle = b.color + '88';
-      ctx.lineWidth = 1.2;
+    // Reticle ticks around a hot balloon
+    if (hot) {
+      const rr = balloonR + 6 * sf;
+      ctx.strokeStyle = d.color;
+      ctx.lineWidth = lw * 1.3;
       ctx.beginPath();
-      ctx.moveTo(cx, cy);
-      ctx.lineTo(sx, sy);
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    const radius = (isActive ? 7.8 : 5.6) * (0.68 + 0.48 * depth);
-    ctx.globalAlpha = 0.32 + 0.68 * depth;
-
-    // Soft halo
-    const haloR = radius * (isActive ? 3.2 : 2.2);
-    const halo = ctx.createRadialGradient(sx, sy, radius * 0.2, sx, sy, haloR);
-    halo.addColorStop(0, b.color + 'aa');
-    halo.addColorStop(1, b.color + '00');
-    ctx.fillStyle = halo;
-    ctx.beginPath();
-    ctx.arc(sx, sy, haloR, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Solid beacon core
-    ctx.fillStyle = b.color;
-    ctx.beginPath();
-    ctx.arc(sx, sy, radius, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.arc(sx - radius * 0.24, sy - radius * 0.24, radius * 0.28, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Precision HUD targeting reticle when hovered or locked
-    if (isActive) {
-      ctx.globalAlpha = 0.95;
-      ctx.strokeStyle = b.color;
-      ctx.lineWidth = 1.4;
-      const ringR = radius + 6 + (calmMode ? 0 : Math.sin(t * 0.005) * 1.5);
-      ctx.beginPath();
-      ctx.arc(sx, sy, ringR, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-
-    // Crisp orbital callout label on front hemisphere (or when active)
-    if ((showLabels && q[2] > -0.08) || isActive) {
-      const shortName = W < 460 && b.id === 'hq' ? 'Cloud HQ' : b.name.split(' · ')[0];
-      const label = `${b.key} · ${shortName}`;
-      ctx.font = `${isActive ? 600 : 500} 11.5px "Plus Jakarta Sans", system-ui, sans-serif`;
-      const tw = ctx.measureText(label).width;
-      const padX = 7;
-      const boxW = tw + padX * 2;
-      const boxH = 21;
-      let lx = sx + (sx >= cx ? radius + 9 : -(radius + 9 + boxW));
-      let ly = sy - boxH / 2;
-
-      // Clamp inside canvas bounds so callouts never clip on narrow viewports
-      if (lx < 10 || lx + boxW > W - 10) {
-        lx = Math.max(10, Math.min(W - boxW - 10, sx - boxW / 2));
-        ly = sy >= cy ? sy + radius + 8 : sy - radius - boxH - 8;
-        ly = Math.max(46, Math.min(H - boxH - 46, ly));
+      ctx.arc(bx, by, rr, 0, TAU);
+      for (let k = 0; k < 4; k++) {
+        const ang = k * (TAU / 4);
+        ctx.moveTo(bx + Math.cos(ang) * rr, by + Math.sin(ang) * rr);
+        ctx.lineTo(bx + Math.cos(ang) * (rr + 5 * sf), by + Math.sin(ang) * (rr + 5 * sf));
       }
-
-      ctx.globalAlpha = isActive ? 0.96 : 0.45 + 0.48 * depth;
-      ctx.fillStyle = isActive ? 'rgba(11, 22, 42, 0.92)' : 'rgba(6, 12, 24, 0.76)';
-      ctx.strokeStyle = isActive ? b.color : 'rgba(198, 219, 255, 0.16)';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.roundRect(lx, ly, boxW, boxH, 6);
-      ctx.fill();
       ctx.stroke();
-
-      ctx.fillStyle = isActive ? '#f8fafc' : '#d5e2f6';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(label, lx + padX, ly + boxH / 2 + 0.5);
     }
-  }
 
+    // Balloon
+    ctx.beginPath();
+    ctx.arc(bx, by, balloonR, 0, TAU);
+    ctx.fillStyle = selected ? d.color : '#0b1f33';
+    ctx.fill();
+    ctx.strokeStyle = d.color;
+    ctx.lineWidth = Math.max(1.5, 2 * sf);
+    ctx.stroke();
+    ctx.fillStyle = selected ? '#0b1f33' : '#e8eff4';
+    ctx.font = `800 ${keySize}px "Big Shoulders Display", "Arial Narrow", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(d.key, bx, by + 1);
+
+    // Name label beside the balloon
+    if (labelsOn || hot) {
+      ctx.font = `700 ${labelSize}px "Atkinson Hyperlegible", system-ui, sans-serif`;
+      const tw = ctx.measureText(d.name).width;
+      const pad = 5 * sf;
+      const right = vx >= -0.15;
+      let lx = right ? bx + balloonR + 7 * sf : bx - balloonR - 7 * sf - tw;
+      lx = clamp(lx, 4, W - tw - 4);
+      const ly = by;
+      ctx.fillStyle = 'rgba(11, 31, 51, 0.82)';
+      ctx.fillRect(lx - pad, ly - labelSize * 0.75, tw + pad * 2, labelSize * 1.5);
+      ctx.fillStyle = hot ? '#ffffff' : '#d9e4ec';
+      ctx.textAlign = 'left';
+      ctx.fillText(d.name, lx, ly + 1);
+    }
+    ctx.globalAlpha = 1;
+  });
   ctx.globalAlpha = 1;
-
-  if (!firstFrameDrawn) {
-    firstFrameDrawn = true;
-    $('#globe-viewport').classList.add('ready');
-  }
 }
 
-// ---------------------------------------------------------------- Animation Loop & Inertial Physics
-function frame(t) {
-  requestAnimationFrame(frame);
-  if (document.hidden) return;
+// ------------------------------------------------------------------ animation loop (sleeps when nothing moves)
+let rafId = 0;
+let lastNow = 0;
+let onScreen = true;
+let dirty = true;
 
+function wake() {
+  dirty = true;
+  if (!rafId) rafId = requestAnimationFrame(frame);
+}
+
+function driftAllowed() {
+  return motionOK() && !selectedId && !spin.on && !drag && !pinch && !camGoal && !pirouette;
+}
+
+function frame(now) {
+  rafId = 0;
+  const dt = lastNow ? Math.min(64, now - lastNow) : 16;
+  lastNow = now;
+  if (document.hidden || !onScreen || !W) return;   // woken again by visibility or scroll
+
+  let moving = false;
   const turns = SP.turnsDone(spin);
   const spun = turns - spinTurns;
   spinTurns = turns;
 
-  if (!drag) {
+  if (!drag && !pinch) {
     if (spin.on) {
-      camGoal = null;
-      velYaw = 0;
-      velPitch = 0;
-      yaw += spin.dir * spun * Math.PI * 2;
+      camGoal = null; velYaw = 0; velPitch = 0; pirouette = null;
+      yaw -= spin.dir * spun * TAU;
+      moving = true;
+    } else if (pirouette) {
+      const t = clamp((now - pirouette.start) / pirouette.dur, 0, 1);
+      yaw = pirouette.from - TAU * easeInOut(t);
+      if (t >= 1) pirouette = null;
+      moving = true;
     } else if (camGoal) {
-      const dy = camGoal.yaw - yaw;
-      const dp = camGoal.pitch - pitch;
-      yaw += dy * 0.12;
-      pitch += dp * 0.12;
-      if (Math.abs(dy) < 0.002 && Math.abs(dp) < 0.002) {
-        yaw = camGoal.yaw;
-        pitch = camGoal.pitch;
+      const k = 1 - Math.pow(0.85, dt / 16.7);
+      yaw += (camGoal.yaw - yaw) * k;
+      pitch += (camGoal.pitch - pitch) * k;
+      if (camGoal.zoom) zoom += (camGoal.zoom - zoom) * k;
+      if (Math.abs(camGoal.yaw - yaw) < 0.0015 && Math.abs(camGoal.pitch - pitch) < 0.0015) {
+        yaw = camGoal.yaw; pitch = camGoal.pitch;
+        if (camGoal.zoom) zoom = camGoal.zoom;
         camGoal = null;
       }
-    } else if (Math.abs(velYaw) > 0.00005 || Math.abs(velPitch) > 0.00005) {
-      yaw += velYaw;
-      pitch = Math.max(-1.4, Math.min(1.4, pitch + velPitch));
-      velYaw *= 0.92;
-      velPitch *= 0.92;
+      moving = true;
+    } else if (Math.abs(velYaw) > 1e-6 || Math.abs(velPitch) > 1e-6) {
+      yaw += velYaw * dt;
+      pitch = clamp(pitch + velPitch * dt, -1.1, 1.25);
+      const decay = Math.pow(0.93, dt / 16.7);
+      velYaw *= decay; velPitch *= decay;
+      if (Math.abs(velYaw) < 1e-6) velYaw = 0;
+      if (Math.abs(velPitch) < 1e-6) velPitch = 0;
+      moving = true;
+    } else if (driftAllowed()) {
+      yaw -= DRIFT * dt;
+      moving = true;
     }
   }
 
+  if (motionOK() && !shooting && now > nextShootingAt) {
+    shooting = { start: now, x: W * (0.05 + Math.random() * 0.4), y: H * (0.04 + Math.random() * 0.18), dx: W * (0.25 + Math.random() * 0.2), dy: H * (0.1 + Math.random() * 0.12) };
+    nextShootingAt = now + 90000 + Math.random() * 150000;
+  }
+
+  const introRunning = introStart !== null && now - introStart < 1400;
+  if (!introRunning && introStart !== null) introStart = null;
+  const pulsing = lockPulse && now - lockPulse < 700;
+  const animating = moving || introRunning || pulsing || !!shooting || motionOK();
+
+  cY = Math.cos(yaw); sY = Math.sin(yaw); cP = Math.cos(pitch); sP = Math.sin(pitch);
   if (spin.on) renderSpin(false);
-  updateTelemetry(t);
-  draw(t);
+  if (animating || dirty) {
+    draw(now);
+    dirty = false;
+  }
+  if (animating) rafId = requestAnimationFrame(frame);
 }
 
-// ---------------------------------------------------------------- Pointer & Keyboard Globe Interaction
-function hitTestBeacon(clientX, clientY) {
-  const rect = canvas.getBoundingClientRect();
-  const x = clientX - rect.left;
-  const y = clientY - rect.top;
-  let best = null;
-  let bestDist = 26;
-  // Iterate front-to-back so closer beacons win
-  for (let i = projectedBeacons.length - 1; i >= 0; i--) {
-    const item = projectedBeacons[i];
-    if (item.q[2] < -0.25) continue;
-    const d = Math.hypot(x - item.sx, y - item.sy);
-    if (d < bestDist) {
-      bestDist = d;
-      best = item.b;
-    }
+// ------------------------------------------------------------------ selection, lock card and parts list
+function glideTo(d) {
+  const goalYaw = d.lon * DEG;
+  // shortest way around
+  let delta = (goalYaw - yaw) % TAU;
+  if (delta > Math.PI) delta -= TAU;
+  if (delta < -Math.PI) delta += TAU;
+  camGoal = { yaw: yaw + delta, pitch: clamp(d.lat * DEG * 0.8, -0.9, 1.05) };
+  velYaw = 0; velPitch = 0;
+}
+
+function renderLockCard() {
+  const card = $('#lock-card');
+  card.replaceChildren();
+  const d = DESK_BY_ID.get(selectedId);
+  if (!d) {
+    card.classList.remove('is-locked');
+    card.style.removeProperty('--tc');
+    const p = document.createElement('p');
+    p.className = 'lock-empty';
+    p.textContent = coarsePointer.matches
+      ? 'Tap a numbered marker to pick a desk.'
+      : 'Click a numbered marker, or press 1 to 6, to pick a desk.';
+    card.append(p);
+    return;
+  }
+  card.classList.add('is-locked');
+  card.style.setProperty('--tc', d.color);
+  const balloon = document.createElement('span');
+  balloon.className = 'balloon';
+  balloon.setAttribute('aria-hidden', 'true');
+  balloon.textContent = d.key;
+  const text = document.createElement('div');
+  text.className = 'lock-text';
+  const h = document.createElement('h3');
+  h.textContent = d.name;
+  const p = document.createElement('p');
+  p.textContent = d.use;
+  text.append(h, p);
+  const actions = document.createElement('div');
+  actions.className = 'lock-actions';
+  const open = document.createElement('a');
+  open.className = 'btn btn-quiet btn-open';
+  open.href = d.url;
+  open.textContent = `Open ${d.name}`;
+  actions.append(open);
+  if (d.sub) {
+    const sub = document.createElement('a');
+    sub.className = 'link-plain';
+    sub.href = d.sub.url;
+    sub.textContent = d.sub.label;
+    actions.append(sub);
+  }
+  const clear = document.createElement('button');
+  clear.type = 'button';
+  clear.className = 'btn btn-text';
+  clear.textContent = 'Clear';
+  clear.addEventListener('click', () => { selectDesk(null); canvas.focus({ preventScroll: true }); });
+  actions.append(clear);
+  card.append(balloon, text, actions);
+}
+
+function renderRows() {
+  $$('tr[data-desk]').forEach((tr) => tr.classList.toggle('is-active', tr.dataset.desk === selectedId));
+}
+
+function selectDesk(id, opts = {}) {
+  const d = DESK_BY_ID.get(id) || null;
+  if (!d) {
+    selectedId = null;
+    camGoal = null;
+    renderLockCard();
+    renderRows();
+    if (opts.source !== 'quiet') announce('No desk picked.');
+    wake();
+    return null;
+  }
+  const changed = selectedId !== d.id;
+  selectedId = d.id;
+  if (!spin.on && opts.glide !== false) glideTo(d);
+  if (changed) lockPulse = performance.now();
+  renderLockCard();
+  renderRows();
+  if (opts.announce !== false) announce(`${d.name} picked. ${d.use} Press Enter on the sphere, or use Open ${d.name}, to go there.`);
+  prefs.last = d.id;
+  if (!prefs.seen.includes(d.id)) prefs.seen.push(d.id);
+  if (!prefs.orbitDone && prefs.seen.length === DESKS.length) {
+    prefs.orbitDone = true;
+    setTimeout(() => toast('Orbit complete. You’ve visited all six desks.', 3600), 500);
+  }
+  save(PREFS_KEY, prefs);
+  wake();
+  return d;
+}
+
+function recenter() {
+  selectDesk(null, { source: 'quiet' });
+  let delta = (HOME.yaw - yaw) % TAU;
+  if (delta > Math.PI) delta -= TAU;
+  if (delta < -Math.PI) delta += TAU;
+  camGoal = { yaw: yaw + delta, pitch: HOME.pitch, zoom: 1 };
+  velYaw = 0; velPitch = 0;
+  wake();
+}
+
+function openDesk(d) {
+  if (d) window.location.assign(d.url);
+}
+
+// Parts list rows light up their marker on the sphere
+$$('tr[data-desk]').forEach((tr) => {
+  const id = tr.dataset.desk;
+  const on = () => { previewId = id; wake(); };
+  const off = () => { if (previewId === id) { previewId = null; wake(); } };
+  tr.addEventListener('pointerenter', on);
+  tr.addEventListener('pointerleave', off);
+  tr.addEventListener('focusin', on);
+  tr.addEventListener('focusout', off);
+});
+
+// ------------------------------------------------------------------ pointer, touch and keyboard on the sphere
+function canvasPoint(e) {
+  const r = canvas.getBoundingClientRect();
+  return { x: e.clientX - r.left, y: e.clientY - r.top };
+}
+
+function hitTest(x, y) {
+  const pad = coarsePointer.matches ? 12 : 5;
+  let best = null, bestD = Infinity;
+  for (let i = projected.length - 1; i >= 0; i--) {
+    const it = projected[i];
+    if (!it.visible) continue;
+    const dB = Math.hypot(x - it.bx, y - it.by) - (it.br + pad);
+    const dS = Math.hypot(x - it.sx, y - it.sy) - (8 * sf + pad);
+    const dd = Math.min(dB, dS);
+    if (dd <= 0 && dd < bestD) { bestD = dd; best = it.d; }
   }
   return best;
 }
 
 canvas.addEventListener('pointerdown', (e) => {
-  camGoal = null;
-  velYaw = 0;
-  velPitch = 0;
-  drag = {
-    id: e.pointerId,
-    startX: e.clientX,
-    startY: e.clientY,
-    lastX: e.clientX,
-    lastY: e.clientY,
-    yaw,
-    pitch,
-    moved: false,
-  };
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
   canvas.setPointerCapture(e.pointerId);
-  canvas.classList.add('drag');
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  pirouette = null;
+  if (pointers.size === 2) {
+    const [a, b] = [...pointers.values()];
+    pinch = { d0: Math.hypot(a.x - b.x, a.y - b.y) || 1, z0: zoom };
+    drag = null;
+    return;
+  }
+  camGoal = null;
+  velYaw = 0; velPitch = 0;
+  drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, lx: e.clientX, ly: e.clientY, lt: e.timeStamp, yaw0: yaw, pitch0: pitch, moved: false };
+  wake();
 });
 
 canvas.addEventListener('pointermove', (e) => {
-  if (!drag) {
-    const hit = hitTestBeacon(e.clientX, e.clientY);
-    const nextHover = hit ? hit.id : null;
-    if (nextHover !== hoverId) {
-      hoverId = nextHover;
-      canvas.classList.toggle('pointer', Boolean(hoverId));
-      if (!selectedId) updateInspector(hoverId);
+  if (pointers.has(e.pointerId)) pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pinch && pointers.size >= 2) {
+    const [a, b] = [...pointers.values()];
+    zoom = clamp(pinch.z0 * (Math.hypot(a.x - b.x, a.y - b.y) / pinch.d0), 0.8, 1.5);
+    wake();
+    return;
+  }
+  if (!drag || drag.id !== e.pointerId) {
+    if (e.pointerType === 'mouse') {
+      const { x, y } = canvasPoint(e);
+      const hit = hitTest(x, y);
+      const next = hit ? hit.id : null;
+      if (next !== hoverId) {
+        hoverId = next;
+        canvas.classList.toggle('pointing', !!hoverId);
+        wake();
+      }
     }
     return;
   }
-  const dx = e.clientX - drag.startX;
-  const dy = e.clientY - drag.startY;
-  if (Math.hypot(dx, dy) > 5) drag.moved = true;
-
-  const stepX = e.clientX - drag.lastX;
-  const stepY = e.clientY - drag.lastY;
-  drag.lastX = e.clientX;
-  drag.lastY = e.clientY;
-
-  yaw = drag.yaw + dx * 0.006;
-  pitch = Math.max(-1.4, Math.min(1.4, drag.pitch + dy * 0.006));
-  velYaw = stepX * 0.0032;
-  velPitch = stepY * 0.0032;
+  const dx = e.clientX - drag.x0, dy = e.clientY - drag.y0;
+  if (!drag.moved && Math.hypot(dx, dy) > 5) {
+    drag.moved = true;
+    canvas.classList.add('dragging');
+  }
+  const k = 0.0062;
+  yaw = drag.yaw0 - dx * k;
+  pitch = clamp(drag.pitch0 + dy * k, -1.1, 1.25);
+  const dtm = Math.max(1, e.timeStamp - drag.lt);
+  velYaw = (-(e.clientX - drag.lx) * k) / dtm;
+  velPitch = ((e.clientY - drag.ly) * k) / dtm;
+  drag.lx = e.clientX; drag.ly = e.clientY; drag.lt = e.timeStamp;
+  wake();
 });
 
-function endDrag(e) {
-  if (!drag) return;
-  const wasClick = !drag.moved;
+function endPointer(e) {
+  pointers.delete(e.pointerId);
+  if (pinch) {
+    if (pointers.size < 2) pinch = null;
+    return;
+  }
+  if (!drag || drag.id !== e.pointerId) return;
+  const wasTap = !drag.moved;
+  // Released after holding still: no fling
+  if (e.timeStamp - drag.lt > 80) { velYaw = 0; velPitch = 0; }
   drag = null;
-  canvas.classList.remove('drag');
-  if (wasClick && e && e.type === 'pointerup') {
-    const hit = hitTestBeacon(e.clientX, e.clientY);
-    if (hit) {
-      focusBeacon(hit.id);
-    } else if (selectedId) {
-      focusBeacon(null);
-    }
+  canvas.classList.remove('dragging');
+  if (wasTap && e.type === 'pointerup') {
+    velYaw = 0; velPitch = 0;
+    const { x, y } = canvasPoint(e);
+    const hit = hitTest(x, y);
+    if (hit) selectDesk(hit.id, { source: 'pointer' });
+    else if (selectedId) selectDesk(null);
   }
+  wake();
 }
-
-canvas.addEventListener('pointerup', endDrag);
-canvas.addEventListener('pointercancel', endDrag);
-
+canvas.addEventListener('pointerup', endPointer);
+canvas.addEventListener('pointercancel', endPointer);
+canvas.addEventListener('pointerleave', (e) => {
+  if (e.pointerType === 'mouse' && hoverId && !drag) { hoverId = null; canvas.classList.remove('pointing'); wake(); }
+});
 canvas.addEventListener('dblclick', (e) => {
-  const hit = hitTestBeacon(e.clientX, e.clientY);
-  if (hit) window.location.assign(hit.url);
+  const { x, y } = canvasPoint(e);
+  const hit = hitTest(x, y);
+  if (hit) openDesk(hit);
 });
-
-canvas.addEventListener('keydown', (e) => {
-  const step = 0.12;
-  if (e.key === 'ArrowLeft') { e.preventDefault(); camGoal = null; yaw -= step; }
-  else if (e.key === 'ArrowRight') { e.preventDefault(); camGoal = null; yaw += step; }
-  else if (e.key === 'ArrowUp') { e.preventDefault(); camGoal = null; pitch = Math.max(-1.4, pitch - step); }
-  else if (e.key === 'ArrowDown') { e.preventDefault(); camGoal = null; pitch = Math.min(1.4, pitch + step); }
-  else if (e.key === 'Enter' && selectedId) {
-    const b = BEACON_BY_ID.get(selectedId);
-    if (b) window.location.assign(b.url);
-  }
-});
-
-// Camera HUD Controls
-function setZoom(next) {
-  zoom = Math.max(0.78, Math.min(1.42, Number(next.toFixed(2))));
-}
-$('#cam-zoom-in').addEventListener('click', () => setZoom(zoom + 0.1));
-$('#cam-zoom-out').addEventListener('click', () => setZoom(zoom - 0.1));
-$('#cam-reset').addEventListener('click', () => {
-  zoom = 1.0;
-  selectedId = null;
-  updateInspector(null);
-  camGoal = { yaw: yaw + wrapAngleDelta(0.4, yaw), pitch: -0.35 };
-});
-$('#cam-labels').addEventListener('click', () => {
-  showLabels = !showLabels;
-  $('#cam-labels').setAttribute('aria-pressed', String(showLabels));
-});
-
 canvas.addEventListener('wheel', (e) => {
-  if (!e.ctrlKey && Math.abs(e.deltaY) < 4) return;
-  if (e.ctrlKey) {
-    e.preventDefault();
-    setZoom(zoom + (e.deltaY < 0 ? 0.08 : -0.08));
-  }
+  if (!e.ctrlKey && !e.metaKey) return;   // plain wheel scrolls the page
+  e.preventDefault();
+  zoom = clamp(zoom * (e.deltaY < 0 ? 1.06 : 1 / 1.06), 0.8, 1.5);
+  wake();
 }, { passive: false });
 
-window.addEventListener('resize', resize);
+canvas.addEventListener('keydown', (e) => {
+  const step = 5 * DEG;
+  let handled = true;
+  if (e.key === 'ArrowLeft') { camGoal = null; yaw += step; }
+  else if (e.key === 'ArrowRight') { camGoal = null; yaw -= step; }
+  else if (e.key === 'ArrowUp') { camGoal = null; pitch = clamp(pitch - step, -1.1, 1.25); }
+  else if (e.key === 'ArrowDown') { camGoal = null; pitch = clamp(pitch + step, -1.1, 1.25); }
+  else if (e.key === '+' || e.key === '=') zoom = clamp(zoom * 1.1, 0.8, 1.5);
+  else if (e.key === '-' || e.key === '_') zoom = clamp(zoom / 1.1, 0.8, 1.5);
+  else if (e.key === 'Enter') { if (selectedId) openDesk(DESK_BY_ID.get(selectedId)); }
+  else if (e.key === 'Home') recenter();
+  else handled = false;
+  if (handled) { e.preventDefault(); wake(); }
+});
 
-// ---------------------------------------------------------------- Quick Jump Command Palette
-const modal = $('#quick-jump-modal');
+$('#cam-zoom-in').addEventListener('click', () => { zoom = clamp(zoom * 1.12, 0.8, 1.5); wake(); });
+$('#cam-zoom-out').addEventListener('click', () => { zoom = clamp(zoom / 1.12, 0.8, 1.5); wake(); });
+$('#cam-reset').addEventListener('click', recenter);
+$('#cam-labels').addEventListener('click', () => {
+  showLabels = !showLabels;
+  prefs.labels = showLabels;
+  save(PREFS_KEY, prefs);
+  $('#cam-labels').setAttribute('aria-pressed', String(showLabels));
+  wake();
+});
+$('#cam-labels').setAttribute('aria-pressed', String(showLabels));
+
+// ------------------------------------------------------------------ finder (Quick Jump)
+const finder = $('#finder');
 const cmdInput = $('#cmd-input');
 const cmdList = $('#cmd-list');
 let cmdIndex = 0;
-let filteredCommands = [];
+let matches = [];
+let finderOpener = null;
 
-const COMMANDS = [
-  ...BEACONS.map((b) => ({
-    id: `open-${b.id}`,
-    title: `Open ${b.name}`,
-    hint: b.routeLabel,
-    keywords: `${b.name} ${b.desc} ${b.routeLabel} desk cloud hq`,
-    run: () => window.location.assign(b.url),
-  })),
-  {
-    id: 'open-job-rooms',
-    title: 'Open SPHERE Job Rooms (Mara → Jules → Ren)',
-    hint: '?room=shop&job=rooms',
-    keywords: 'job rooms mara jules ren redhawk shop workbench crew',
-    run: () => window.location.assign('https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site/?room=shop&job=rooms'),
-  },
-  {
-    id: 'cmd-spin-start',
-    title: 'Start Orbital Spin (12 RPM)',
-    hint: 'Spin Drive',
-    keywords: 'spin start rotate orbit 12 rpm',
-    run: () => setSpin({ on: true, restart: true, rpm: 12, target: 0 }),
-  },
-  {
-    id: 'cmd-spin-30',
-    title: 'Run 30-Turn Calibration Spin (30 RPM)',
-    hint: '30 turns',
-    keywords: 'spin 30 turns cycle calibrate',
-    run: () => setSpin({ on: true, restart: true, rpm: 30, target: 30 }),
-  },
-  {
-    id: 'cmd-spin-stop',
-    title: 'Stop Orbital Spin',
-    hint: 'Spin Drive',
-    keywords: 'stop pause halt spin',
-    run: () => setSpin({ on: false }),
-  },
-  {
-    id: 'cmd-calm',
-    title: 'Toggle Calm Focus Mode',
-    hint: 'Motion',
-    keywords: 'calm focus reduce motion stars',
-    run: () => $('#calm-toggle').click(),
-  },
-  {
-    id: 'cmd-bridge-check',
-    title: 'Re-check Spider 3.0 Extension Bridge',
-    hint: 'Connection',
-    keywords: 'spider bridge extension link recheck status',
-    run: () => probeSpiderBridge(),
-  },
-];
-
-function renderCommands() {
-  const q = cmdInput.value.trim().toLowerCase();
-  filteredCommands = q
-    ? COMMANDS.filter((c) => c.title.toLowerCase().includes(q) || c.keywords.toLowerCase().includes(q))
-    : COMMANDS;
-
-  if (cmdIndex >= filteredCommands.length) cmdIndex = 0;
-  cmdList.innerHTML = '';
-
-  if (!filteredCommands.length) {
-    const empty = document.createElement('div');
-    empty.className = 'cmd-empty';
-    empty.textContent = `No desk or orbital command matches "${cmdInput.value}". Press Backspace to view all routes.`;
-    cmdList.appendChild(empty);
-    return;
-  }
-
-  filteredCommands.forEach((cmd, idx) => {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'cmd-item' + (idx === cmdIndex ? ' selected' : '');
-    btn.setAttribute('role', 'option');
-    btn.setAttribute('aria-selected', String(idx === cmdIndex));
-    const span = document.createElement('span');
-    span.textContent = cmd.title;
-    const small = document.createElement('small');
-    small.textContent = cmd.hint;
-    btn.append(span, small);
-    btn.addEventListener('click', () => {
-      closePalette();
-      cmd.run();
-    });
-    cmdList.appendChild(btn);
-  });
+function commands() {
+  return [
+    ...DESKS.map((d) => ({ id: `open-${d.id}`, title: `Open ${d.name}`, hint: `Key ${d.key}`, color: d.color, keys: `${d.name} ${d.id} ${d.use} desk`, run: () => openDesk(d) })),
+    { id: 'open-rooms', title: 'Open Job Rooms', hint: 'Workbench', keys: 'job rooms mara jules ren redhawk crew shop', run: () => window.location.assign(JOB_ROOMS) },
+    { id: 'spin-start', title: spin.on ? 'Restart the spin' : 'Start spinning', hint: `${spin.rpm} turns a minute`, keys: 'spin start rotate go turn', run: () => setSpin({ on: true, restart: true }) },
+    { id: 'spin-30', title: 'Spin 30 turns', hint: '30 turns a minute', keys: 'spin 30 turns x30 thirty calibrate', run: () => setSpin({ on: true, restart: true, rpm: 30, target: 30 }) },
+    { id: 'spin-stop', title: 'Stop spinning', hint: 'Spin drive', keys: 'stop halt pause spin', run: () => setSpin({ on: false }) },
+    { id: 'calm', title: calm ? 'Turn calm mode off' : 'Turn calm mode on', hint: 'Fewer effects', keys: 'calm motion quiet effects animation', run: toggleCalm },
+    { id: 'recenter', title: 'Recenter the sphere', hint: 'R', keys: 'recenter reset home view center', run: recenter },
+    { id: 'spider', title: 'Check for Spider again', hint: 'Spider link', keys: 'spider extension bridge link check sync', run: probeSpiderBridge },
+    { id: 'whatsnew', title: 'See what’s new', hint: `Rev ${REVISION}`, keys: 'whats new changelog revision changes', run: openWhatsNew },
+  ];
 }
 
-function openPalette() {
-  modal.classList.remove('hidden');
+function renderMatches() {
+  const q = cmdInput.value.trim().toLowerCase();
+  const all = commands();
+  matches = q ? all.filter((c) => c.title.toLowerCase().includes(q) || c.keys.toLowerCase().includes(q)) : all;
+  if (cmdIndex >= matches.length) cmdIndex = 0;
+  cmdList.replaceChildren();
+  if (!matches.length) {
+    const li = document.createElement('li');
+    li.className = 'cmd-empty';
+    li.setAttribute('role', 'option');
+    li.setAttribute('aria-disabled', 'true');
+    li.textContent = `No match for “${cmdInput.value.trim()}”. Try “tasks” or “spin”.`;
+    cmdList.append(li);
+    cmdInput.removeAttribute('aria-activedescendant');
+    return;
+  }
+  matches.forEach((c, i) => {
+    const li = document.createElement('li');
+    li.id = `cmd-${c.id}`;
+    li.setAttribute('role', 'option');
+    li.setAttribute('aria-selected', String(i === cmdIndex));
+    const dot = document.createElement('span');
+    dot.className = 'cmd-dot';
+    if (c.color) dot.style.setProperty('--tc', c.color);
+    const title = document.createElement('span');
+    title.className = 'cmd-title';
+    title.textContent = c.title;
+    const hint = document.createElement('span');
+    hint.className = 'cmd-hint';
+    hint.textContent = c.hint;
+    li.append(dot, title, hint);
+    li.addEventListener('click', () => runCommand(c));
+    li.addEventListener('pointermove', () => {
+      if (cmdIndex !== i) { cmdIndex = i; updateActive(); }
+    });
+    cmdList.append(li);
+  });
+  updateActive();
+}
+
+function updateActive() {
+  $$('li[role="option"]', cmdList).forEach((li, i) => li.setAttribute('aria-selected', String(i === cmdIndex)));
+  const active = matches[cmdIndex];
+  if (active) {
+    cmdInput.setAttribute('aria-activedescendant', `cmd-${active.id}`);
+    const el = document.getElementById(`cmd-${active.id}`);
+    if (el) el.scrollIntoView({ block: 'nearest' });
+  }
+}
+
+function runCommand(c) {
+  finder.close();
+  c.run();
+}
+
+function openFinder() {
+  if (finder.open) return;
+  finderOpener = document.activeElement;
   cmdInput.value = '';
   cmdIndex = 0;
-  renderCommands();
-  setTimeout(() => cmdInput.focus(), 10);
+  renderMatches();
+  finder.showModal();
+  cmdInput.focus();
 }
 
-function closePalette() {
-  modal.classList.add('hidden');
-}
-
-$('#cmd-open').addEventListener('click', openPalette);
-$('#cmd-close').addEventListener('click', closePalette);
-modal.addEventListener('click', (e) => { if (e.target === modal) closePalette(); });
-cmdInput.addEventListener('input', () => { cmdIndex = 0; renderCommands(); });
+finder.addEventListener('close', () => {
+  if (finderOpener && document.contains(finderOpener) && typeof finderOpener.focus === 'function') finderOpener.focus({ preventScroll: true });
+  finderOpener = null;
+});
+finder.addEventListener('click', (e) => {
+  if (e.target !== finder) return;
+  const r = finder.getBoundingClientRect();
+  if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) finder.close();
+});
+$('#finder-close').addEventListener('click', () => finder.close());
+cmdInput.addEventListener('input', () => { cmdIndex = 0; renderMatches(); });
 cmdInput.addEventListener('keydown', (e) => {
-  if (e.key === 'ArrowDown') {
-    e.preventDefault();
-    if (filteredCommands.length) { cmdIndex = (cmdIndex + 1) % filteredCommands.length; renderCommands(); }
-  } else if (e.key === 'ArrowUp') {
-    e.preventDefault();
-    if (filteredCommands.length) { cmdIndex = (cmdIndex - 1 + filteredCommands.length) % filteredCommands.length; renderCommands(); }
-  } else if (e.key === 'Enter' && filteredCommands[cmdIndex]) {
-    e.preventDefault();
-    const chosen = filteredCommands[cmdIndex];
-    closePalette();
-    chosen.run();
-  }
+  if (e.key === 'ArrowDown' && matches.length) { e.preventDefault(); cmdIndex = (cmdIndex + 1) % matches.length; updateActive(); }
+  else if (e.key === 'ArrowUp' && matches.length) { e.preventDefault(); cmdIndex = (cmdIndex - 1 + matches.length) % matches.length; updateActive(); }
+  else if (e.key === 'Enter' && matches[cmdIndex]) { e.preventDefault(); runCommand(matches[cmdIndex]); }
 });
+$('#find-open').addEventListener('click', openFinder);
+$$('[data-open-finder]').forEach((b) => b.addEventListener('click', openFinder));
 
-// Global keyboard shortcuts (ignored when typing inside inputs)
+// ------------------------------------------------------------------ what's new
+const whatsnew = $('#whatsnew');
+let whatsnewOpener = null;
+function openWhatsNew() {
+  whatsnewOpener = document.activeElement;
+  whatsnew.showModal();
+}
+whatsnew.addEventListener('close', () => {
+  if (whatsnewOpener && document.contains(whatsnewOpener)) whatsnewOpener.focus({ preventScroll: true });
+});
+whatsnew.addEventListener('click', (e) => {
+  if (e.target !== whatsnew) return;
+  const r = whatsnew.getBoundingClientRect();
+  if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) whatsnew.close();
+});
+$('#whatsnew-open').addEventListener('click', openWhatsNew);
+
+// ------------------------------------------------------------------ global keys
+const egg = { buf: '', at: 0 };
+function trackEgg(ch) {
+  const now = performance.now();
+  if (now - egg.at > 1500) egg.buf = '';
+  egg.at = now;
+  egg.buf = (egg.buf + ch).slice(-4);
+  if (egg.buf === 'spin' && !spin.on && motionOK()) {
+    pirouette = { start: performance.now(), from: yaw, dur: 1500 };
+    camGoal = null;
+    wake();
+  }
+}
+
 window.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && !modal.classList.contains('hidden')) {
+  if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'k') {
     e.preventDefault();
-    closePalette();
+    if (finder.open) finder.close(); else if (!whatsnew.open) openFinder();
     return;
   }
-  const tag = (e.target && e.target.tagName) || '';
-  const inField = tag === 'INPUT' || tag === 'TEXTAREA' || (e.target && e.target.isContentEditable);
-  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-    e.preventDefault();
-    if (modal.classList.contains('hidden')) openPalette(); else closePalette();
-    return;
-  }
-  if (inField || !modal.classList.contains('hidden')) return;
-
-  if (e.key === '/') {
-    e.preventDefault();
-    openPalette();
-  } else if (e.key >= '1' && e.key <= '6') {
-    const b = BEACONS[Number(e.key) - 1];
-    if (b) focusBeacon(b.id);
-  } else if (e.key === '0') {
-    $('#cam-reset').click();
-  } else if (e.key === ' ') {
-    e.preventDefault();
-    setSpin({ on: !spin.on, ...(spin.on ? {} : { restart: true, target: SP.parseTurns($('#spinturns').value) }) });
-  }
+  if (finder.open || whatsnew.open || e.defaultPrevented) return;
+  const t = e.target;
+  const tag = (t && t.tagName) || '';
+  const inField = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (t && t.isContentEditable);
+  if (inField || e.metaKey || e.ctrlKey || e.altKey) return;
+  const onControl = tag === 'BUTTON' || tag === 'A' || tag === 'SUMMARY';
+  if (e.key === '/') { e.preventDefault(); openFinder(); return; }
+  if (/^[1-6]$/.test(e.key)) { selectDesk(DESKS[Number(e.key) - 1].id, { source: 'key' }); return; }
+  if (e.key === ' ' && !onControl) { e.preventDefault(); toggleSpin(); return; }
+  if (e.key === 'r' || e.key === 'R' || e.key === '0') { recenter(); return; }
+  if (e.key === 'Escape' && selectedId) { selectDesk(null); return; }
+  if (e.key.length === 1) trackEgg(e.key.toLowerCase());
 });
 
-// ---------------------------------------------------------------- Public Script & Spider Test API
-// Preserves window.sphereSite.spin, stopSpin, and spinState for Spider 3.0 & self-tests.
+// ------------------------------------------------------------------ hash links: #tasks picks a desk, #faq-... opens an answer
+function applyHash() {
+  const raw = decodeURIComponent(location.hash.slice(1)).toLowerCase();
+  if (!raw) return false;
+  const id = HASH_ALIASES[raw] || raw;
+  if (DESK_BY_ID.has(id)) { selectDesk(id, { source: 'hash', announce: false }); return true; }
+  const el = document.getElementById(raw);
+  if (el && el.tagName === 'DETAILS') el.open = true;
+  return false;
+}
+window.addEventListener('hashchange', applyHash);
+
+// ------------------------------------------------------------------ greeting, dock, year
+function greeting(now = new Date()) {
+  const h = now.getHours(), day = now.getDay();
+  if (day === 5 && h >= 12) return 'Systems nominal. Weekend within reach.';
+  if (prefs.visits > 1) return 'Welcome back.';
+  if (h < 5) return 'Working late.';
+  if (h < 12) return 'Good morning.';
+  if (h < 18) return 'Good afternoon.';
+  return 'Good evening.';
+}
+$('#greeting').textContent = greeting();
+$('#year').textContent = String(new Date().getFullYear());
+
+const dock = $('#mobile-dock');
+if ('IntersectionObserver' in window) {
+  new IntersectionObserver(([en]) => {
+    const show = !en.isIntersecting && en.boundingClientRect.top < 0;
+    dock.classList.toggle('is-shown', show);
+    document.body.classList.toggle('dock-shown', show);
+  }).observe($('#hq-open-hero'));
+  new IntersectionObserver(([en]) => {
+    onScreen = en.isIntersecting;
+    if (onScreen) wake();
+  }).observe(canvas);
+}
+
+// ------------------------------------------------------------------ script API for Spider and tests (keep these names)
 window.sphereSite = {
   spin: (o = {}) => setSpin({
     on: true,
@@ -1135,13 +1263,31 @@ window.sphereSite = {
     linked,
     yaw,
   }),
-  focusBeacon: (id) => focusBeacon(id),
-  beacons: () => BEACONS.map((b) => ({ id: b.id, name: b.name, url: b.url })),
+  focusBeacon: (id) => selectDesk(id, { source: 'api' }),
+  beacons: () => DESKS.map((d) => ({ id: d.id, name: d.name, url: d.url })),
+  revision: REVISION,
 };
 
-// Boot
+// ------------------------------------------------------------------ boot
+if ('ResizeObserver' in window) new ResizeObserver(resize).observe(canvas);
+window.addEventListener('resize', resize);
 resize();
 renderSpin(true);
-updateInspector(null);
+renderLockCard();
 probeSpiderBridge();
-requestAnimationFrame(frame);
+if (!applyHash() && prefs.last && DESK_BY_ID.has(prefs.last) && prefs.visits > 1) {
+  selectDesk(prefs.last, { source: 'return', announce: false });
+  lockPulse = null;
+}
+if (motionOK()) introStart = performance.now();
+if (document.fonts && document.fonts.ready) {
+  document.fonts.ready.then(() => wake());   // redraw canvas text once the fonts land
+}
+reducedMotion.addEventListener?.('change', wake);
+coarsePointer.addEventListener?.('change', renderLockCard);   // e.g. a laptop that is also a tablet
+wake();
+
+console.info(
+  '%c   .-""-.\n  /  ()  \\    SPHERE by Caveman Focus, Rev ' + REVISION + '\n  \\      /    You found the console. Hello.\n   \'-..-\'     window.sphereSite has the controls.',
+  'color:#e7c35e;font-family:monospace;font-size:12px;line-height:1.4'
+);

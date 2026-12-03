@@ -2,337 +2,342 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<!-- Tells Spider this is the SPHERE website, so it links the spin to Spider's SPHERE page. -->
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- Tells Spider this is the SPHERE website, so it links the spin to Spider's SPHERE page. Keep this tag. -->
 <meta name="spider-sphere-site" content="1">
-<meta name="description" content="SPHERE by Caveman Focus — interactive 3D orbital workspace connecting Tasks, Notes, Links, Images, Workbench, Dust shortcuts, and live Spider 3.0 spin synchronization.">
-<meta name="theme-color" content="#04070d">
-<title>SPHERE — Caveman Focus Orbital Workspace</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap">
+<title>SPHERE by Caveman Focus: your private orbital workspace</title>
+<meta name="description" content="SPHERE is the front door to Caveman Focus. Turn the sphere, pick a desk, and sign in to a private workspace for tasks, notes, links, shop photos and job rooms.">
+<link rel="canonical" href="https://cavemanfocus.si/">
+<meta name="theme-color" content="#0b1f33">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="SPHERE by Caveman Focus">
+<meta property="og:title" content="SPHERE: your work in orbit">
+<meta property="og:description" content="The front door to Caveman Focus. Turn the sphere, pick a desk, and sign in to get to work.">
+<meta property="og:url" content="https://cavemanfocus.si/">
+<meta property="og:image" content="https://cavemanfocus.si/og-image.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A blue engineering-drawing style sphere with six numbered desk markers, ringed by a degree scale, next to the words Your work in orbit.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="SPHERE: your work in orbit">
+<meta name="twitter:description" content="The front door to Caveman Focus. Turn the sphere, pick a desk, and sign in to get to work.">
+<meta name="twitter:image" content="https://cavemanfocus.si/og-image.png">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "WebSite",
+  "name": "SPHERE by Caveman Focus",
+  "url": "https://cavemanfocus.si/",
+  "description": "The public front door to Caveman Focus Cloud HQ, a private workspace for running a shop."
+}
+</script>
+<link rel="preload" href="fonts/big-shoulders-display.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/atkinson-hyperlegible-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="modulepreload" href="site.js">
+<link rel="modulepreload" href="spin.js">
 <link rel="stylesheet" href="site.css">
 </head>
 <body>
-<a class="skip-link" href="#desks-dock">Skip to Workspace Desks</a>
+<!--
+  Hello, curious one.
+  SPHERE is plain HTML, CSS and two small JavaScript modules: no build step,
+  no trackers, nothing loaded from other sites. The sphere is drawn like a
+  shop drawing: dashed lines are the hidden ones on the far side.
+  Script API for Spider and tests: window.sphereSite
+-->
+<a class="skip-link" href="#desks">Skip to the desks</a>
 
-<header class="top" role="banner">
-  <div class="brand-cluster">
-    <div class="brand">
-      <span class="glyph" aria-hidden="true">◎</span>
-      <span>SPHERE</span>
-      <small>Caveman Focus Orbital Front Door</small>
-    </div>
-  </div>
-
-  <div class="top-actions">
-    <button id="cmd-open" class="cmd-trigger" type="button" aria-haspopup="dialog" aria-controls="quick-jump-modal" title="Quick Jump to any desk or orbital command (/)">
-      <span>Quick Jump</span>
-      <kbd>/</kbd>
-    </button>
-    <button id="calm-toggle" class="ghost-chip" type="button" aria-pressed="false" title="Dim ambient starfield motion for deep focus">
-      Calm Mode
-    </button>
-  </div>
-
-  <div class="status-cluster">
-    <div id="link" class="link checking" role="status" aria-live="polite">Checking Spider bridge…</div>
-    <a id="hq-open-top" class="hq-cta" href="https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site">
-      <span>Cloud HQ</span>
-      <span aria-hidden="true">↗</span>
+<header class="masthead">
+  <div class="wrap masthead-inner">
+    <a class="mark" href="./" aria-label="SPHERE by Caveman Focus, home">
+      <svg class="mark-glyph" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+        <circle cx="16" cy="16" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/>
+        <ellipse cx="16" cy="16" rx="14" ry="5.2" fill="none" stroke="currentColor" stroke-width="1.4" transform="rotate(-24 16 16)" stroke-dasharray="7 2.5 1.5 2.5"/>
+        <circle cx="26" cy="8.7" r="2.6" fill="#e7c35e"/>
+      </svg>
+      <span class="mark-word">SPHERE</span>
+      <span class="mark-by">by Caveman Focus</span>
     </a>
+    <nav class="masthead-actions" aria-label="Site">
+      <button type="button" class="btn btn-quiet btn-icon-text" id="find-open" aria-haspopup="dialog" aria-controls="finder">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
+        <span class="btn-label">Find a desk</span>
+        <kbd class="key-hint" aria-hidden="true">/</kbd>
+      </button>
+      <button type="button" class="btn btn-quiet btn-icon-text" id="calm-toggle" aria-pressed="false" aria-describedby="calm-desc">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z"/></svg>
+        <span class="btn-label">Calm mode</span>
+      </button>
+      <span id="calm-desc" class="sr-only">Calm mode means fewer effects, same controls.</span>
+      <a class="btn btn-primary masthead-cta" id="hq-open-top" href="https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site">Open workspace</a>
+    </nav>
   </div>
 </header>
 
-<div class="workspace">
-  <main class="stage" id="orbital-stage">
-    <!-- Left Column: Identity + Focused Orbital System Inspector -->
-    <aside class="mission-column" aria-label="Orbital telemetry and selected system">
-      <section class="panel-surface hero-intro">
-        <h1>Your work in orbit.</h1>
-        <p>Rotate the sphere, lock onto any system beacon, and launch straight into private Caveman Focus Cloud HQ.</p>
-        <div class="telemetry-strip" aria-label="Live orbital coordinates">
-          <div class="metric">
-            <span class="metric-label">Azimuth</span>
-            <span id="tel-yaw" class="metric-value">023°</span>
-          </div>
-          <div class="metric">
-            <span class="metric-label">Elevation</span>
-            <span id="tel-pitch" class="metric-value">-20°</span>
-          </div>
-          <div class="metric">
-            <span class="metric-label">Beacons</span>
-            <span id="tel-nodes" class="metric-value">6 Live</span>
-          </div>
+<main id="main">
+  <section class="hero wrap" aria-labelledby="hero-title">
+    <div class="hero-copy">
+      <h1 id="hero-title">Your work in orbit.</h1>
+      <p class="lede"><span id="greeting">Hello.</span> SPHERE is the front door to Caveman Focus, a private workspace for running a shop. Turn the sphere, pick a desk, and sign in to get to work.</p>
+      <div class="hero-actions">
+        <a class="btn btn-primary btn-large" id="hq-open-hero" href="https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site">Open workspace</a>
+        <a class="link-plain" id="straight-to-tasks" href="https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site/?desk=tasks">Go straight to Tasks</a>
+      </div>
+      <p class="tally">Six desks, one private HQ, and <a href="#faq-private" class="link-plain" id="no-secrets-link">no secrets on this page</a>.</p>
+      <p class="signin-note">Desks open in Cloud HQ, which asks for your ChatGPT sign-in.</p>
+    </div>
+
+    <figure class="dial" id="dial">
+      <div class="dial-stage">
+        <canvas id="globe" tabindex="0" role="application" aria-roledescription="interactive sphere"
+          aria-label="SPHERE map of six desks. Arrow keys turn it, number keys 1 to 6 pick a desk, Enter opens the picked desk."
+          aria-describedby="dial-caption">
+          Six desks: Tasks, Notes, Links, Photos, Workbench and the full workspace. Every one is listed in the parts list below.
+        </canvas>
+        <div class="dial-tools" role="group" aria-label="Sphere view">
+          <button type="button" class="tool" id="cam-zoom-in" aria-label="Zoom in" data-tip="Zoom in">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"/></svg>
+          </button>
+          <button type="button" class="tool" id="cam-zoom-out" aria-label="Zoom out" data-tip="Zoom out">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h14"/></svg>
+          </button>
+          <button type="button" class="tool" id="cam-reset" aria-label="Recenter the sphere" data-tip="Recenter (R)">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="7"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>
+          </button>
+          <button type="button" class="tool" id="cam-labels" aria-pressed="true" aria-label="Desk names on the sphere" data-tip="Desk names">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h10M4 12h16M4 17h7"/></svg>
+          </button>
         </div>
-      </section>
+      </div>
+      <div class="lock-card" id="lock-card"></div>
+      <figcaption id="dial-caption" class="dial-hint">
+        <span class="hint-pointer">Drag to turn the sphere. Click a numbered marker to pick a desk, double-click to open it.</span>
+        <span class="hint-touch">Swipe sideways to turn the sphere. Tap a numbered marker to pick a desk.</span>
+        <span class="hint-keys">Keys <kbd>1</kbd>–<kbd>6</kbd> pick a desk.</span>
+      </figcaption>
+      <p id="globe-sr" class="sr-only" aria-live="polite"></p>
+    </figure>
+  </section>
 
-      <section id="node-inspector" class="panel-surface inspector" aria-live="polite" aria-label="Selected system inspector">
-        <div>
-          <div class="inspector-header">
-            <span id="inspector-eyebrow" class="eyebrow">Orbital Overview</span>
-            <span id="inspector-tag" class="beacon-tag">
-              <span id="inspector-dot" class="beacon-dot"></span>
-              <span id="inspector-key">Key 1–6</span>
-            </span>
-          </div>
-          <h2 id="inspector-title" class="inspector-title">All 6 Cloud HQ Routes Ready</h2>
-          <p id="inspector-desc" class="inspector-desc">Select any glowing beacon on SPHERE—or hover a desk card below—to align its orbital vector and inspect its workspace route.</p>
-          <div id="inspector-meta" class="inspector-meta">
-            <span class="meta-pill">Private Sign-In Protected</span>
-            <span class="meta-pill">Zero Public Secrets</span>
-          </div>
-        </div>
+  <section class="steps wrap" aria-labelledby="steps-title">
+    <h2 id="steps-title">How it works</h2>
+    <ol class="step-list">
+      <li>
+        <h3>Turn the sphere</h3>
+        <p>Drag it, nudge it with the arrow keys, or leave it to drift.</p>
+      </li>
+      <li>
+        <h3>Pick a desk</h3>
+        <p>Click a numbered marker or press its number. The parts list below uses the same numbers.</p>
+      </li>
+      <li>
+        <h3>Sign in and work</h3>
+        <p>The desk opens in Cloud HQ, which checks your sign-in first. Nothing private ever sits on this page.</p>
+      </li>
+    </ol>
+  </section>
 
-        <div class="inspector-actions">
-          <a id="inspector-open" class="primary-launch" href="https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site">
-            <span id="inspector-open-label">Open Full Workspace &amp; Dust</span>
-            <span aria-hidden="true">↗</span>
-          </a>
-          <a id="inspector-subroute" class="secondary-launch hidden" href="https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site/?room=shop&amp;job=rooms">
-            <span>Open Job Rooms (Mara → Jules → Ren)</span>
-            <span aria-hidden="true">↗</span>
-          </a>
-        </div>
-      </section>
-    </aside>
+  <section class="desks wrap" id="desks" aria-labelledby="desks-title" tabindex="-1">
+    <div class="section-head">
+      <h2 id="desks-title">Desks</h2>
+      <p>Each numbered marker on the sphere is one of these. They all open inside Cloud HQ.</p>
+    </div>
+    <table class="parts">
+      <caption class="sr-only">Desks, their keys, and what each one is for</caption>
+      <thead>
+        <tr><th scope="col" class="col-key">Key</th><th scope="col">Desk</th><th scope="col">Use it to</th></tr>
+      </thead>
+      <tbody>
+        <tr data-desk="tasks" style="--tc:#f2dfa2">
+          <td class="col-key"><span class="balloon" aria-hidden="true">1</span><span class="sr-only">Key 1</span></td>
+          <th scope="row"><a class="desk-link" href="https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site/?desk=tasks">Tasks</a></th>
+          <td>Keep today’s priorities and open jobs in one queue.</td>
+        </tr>
+        <tr data-desk="notes" style="--tc:#dcaa4a">
+          <td class="col-key"><span class="balloon" aria-hidden="true">2</span><span class="sr-only">Key 2</span></td>
+          <th scope="row"><a class="desk-link" href="https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site/?desk=notes">Notes</a></th>
+          <td>Write memos and keep running notes on each job.</td>
+        </tr>
+        <tr data-desk="links" style="--tc:#cf8a4e">
+          <td class="col-key"><span class="balloon" aria-hidden="true">3</span><span class="sr-only">Key 3</span></td>
+          <th scope="row"><a class="desk-link" href="https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site/?desk=links">Links</a></th>
+          <td>Save the references and sites you keep going back to.</td>
+        </tr>
+        <tr data-desk="images" style="--tc:#a98be0">
+          <td class="col-key"><span class="balloon" aria-hidden="true">4</span><span class="sr-only">Key 4</span></td>
+          <th scope="row"><a class="desk-link" href="https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site/?desk=images">Photos</a></th>
+          <td>Move ordinary shop photos from your phone to your computer.</td>
+        </tr>
+        <tr data-desk="workbench" style="--tc:#5e95ec">
+          <td class="col-key"><span class="balloon" aria-hidden="true">5</span><span class="sr-only">Key 5</span></td>
+          <th scope="row"><a class="desk-link" href="https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site/?desk=workbench">Workbench</a></th>
+          <td>Run Job Rooms with Mara, Jules and Ren, and step into the RedHawk annex. <a class="link-plain" href="https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site/?room=shop&amp;job=rooms">Open Job Rooms</a></td>
+        </tr>
+        <tr data-desk="hq" style="--tc:#a7c7da">
+          <td class="col-key"><span class="balloon" aria-hidden="true">6</span><span class="sr-only">Key 6</span></td>
+          <th scope="row"><a class="desk-link" href="https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site">Full workspace</a></th>
+          <td>See every desk in one place, plus Dust, where nothing gets lost.</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
 
-    <!-- Center Stage: Interactive 3D SPHERE -->
-    <section class="globe-viewport" id="globe-viewport" aria-label="Interactive 3D SPHERE orbital map">
-      <div class="globe-loader" id="globe-loader">Calibrating orbital projection…</div>
-
-      <div class="globe-hud-top">
-        <span class="hud-badge" id="hud-active-orbit">◎ Core Orbit · Drag or press 1–6</span>
-        <span class="hud-badge" id="hud-zoom-readout">1.00×</span>
+  <section class="instruments wrap" aria-label="Spin drive and Spider link">
+    <section class="panel spin-panel" id="spincard" aria-labelledby="spin-title">
+      <div class="panel-head">
+        <h2 id="spin-title">Spin drive</h2>
+        <button id="spinreset" class="btn btn-text" type="button">Reset</button>
       </div>
 
-      <canvas
-        id="globe"
-        tabindex="0"
-        role="application"
-        aria-label="Interactive 3D SPHERE. Drag or use arrow keys to rotate, click a system beacon to focus, or double-click a beacon to open it in Cloud HQ."
-      ></canvas>
+      <div class="rpm-readout">
+        <output id="spinrpm" for="spinspeed">12</output>
+        <span>turns a minute</span>
+      </div>
 
-      <div id="globe-sr-status" class="sr-only" aria-live="polite"></div>
-
-      <div class="globe-hud-bottom">
-        <span class="globe-hint">Drag to orbit · Click beacon to lock · Double-click to launch</span>
-        <div class="cam-controls" role="group" aria-label="Sphere camera controls">
-          <button id="cam-zoom-out" class="cam-btn" type="button" title="Zoom out (−)" aria-label="Zoom out">−</button>
-          <button id="cam-zoom-in" class="cam-btn" type="button" title="Zoom in (+)" aria-label="Zoom in">+</button>
-          <button id="cam-reset" class="cam-btn" type="button" title="Re-center orbit (0)" aria-label="Re-center sphere">⌖</button>
-          <button id="cam-labels" class="cam-btn" type="button" aria-pressed="true" title="Toggle orbital beacon labels">Aa</button>
+      <div class="control-group" role="group" aria-labelledby="speed-label">
+        <p class="group-label" id="speed-label">Speed</p>
+        <div class="preset-grid">
+          <button type="button" class="chip" data-rpm-preset="6" aria-pressed="false"><b>Idle drift</b><span>6</span></button>
+          <button type="button" class="chip" data-rpm-preset="12" aria-pressed="true"><b>Working spin</b><span>12</span></button>
+          <button type="button" class="chip" data-rpm-preset="30" aria-pressed="false"><b>Coffee break</b><span>30</span></button>
+          <button type="button" class="chip" data-rpm-preset="60" aria-pressed="false"><b>Showtime</b><span>60</span></button>
         </div>
+        <label class="slider-row" for="spinspeed">
+          <span>Fine tune</span>
+          <input id="spinspeed" type="range" min="1" max="120" step="1" value="12" aria-describedby="spinspeed-desc">
+        </label>
+        <span id="spinspeed-desc" class="sr-only">Turns a minute, from 1 to 120</span>
+      </div>
+
+      <div class="control-group" role="group" aria-labelledby="turns-label">
+        <p class="group-label" id="turns-label">Stop after</p>
+        <div class="preset-row">
+          <button type="button" class="chip chip-small" data-turns-preset="5" aria-pressed="false">5 turns</button>
+          <button type="button" class="chip chip-small" data-turns-preset="15" aria-pressed="false">15</button>
+          <button type="button" class="chip chip-small" data-turns-preset="30" aria-pressed="false">30</button>
+          <button type="button" class="chip chip-small" data-turns-preset="" aria-pressed="true">Until stopped</button>
+          <label class="turns-field">
+            <span class="sr-only">Stop after this many turns. Leave empty to keep spinning.</span>
+            <input id="spinturns" type="text" inputmode="numeric" placeholder="Other" autocomplete="off">
+          </label>
+        </div>
+      </div>
+
+      <div class="transport">
+        <button id="spin" class="btn btn-primary" type="button">Spin</button>
+        <button id="spinstop" class="btn btn-stop" type="button" disabled>Stop</button>
+        <button id="spindir" class="btn btn-quiet" type="button">Turning <span id="spindirname">right</span></button>
+      </div>
+
+      <div class="spin-status">
+        <p id="spinstate" class="spinstate" role="status">Not spinning.</p>
+        <div id="spinbar" class="spinbar" hidden><i></i></div>
+        <p id="spinby" class="spinby">Ready when you are.</p>
       </div>
     </section>
 
-    <!-- Right Column: Spin Telemetry + Honest Spider Bridge Status -->
-    <aside class="control-column" aria-label="Spin controls and connection status">
-      <section class="card" id="spincard" aria-label="Spin the sphere">
-        <div class="card-head">
-          <h4>Orbital Spin Drive</h4>
-          <button id="spinreset" class="small" type="button" title="Back to the starting settings">Reset</button>
-        </div>
-
-        <div class="spin-transport">
-          <button id="spin" type="button" title="Spin the sphere (counts from 0)">⟳ Spin</button>
-          <button id="spinstop" type="button" title="Stop spinning (keeps the count)">■ Stop</button>
-          <button id="spindir" type="button" title="Spin the other way">⇄ <span id="spindirname">Right</span></button>
-        </div>
-
-        <div class="spin-control-group">
-          <label class="spinrow" for="spinspeed">
-            <span>Velocity</span>
-            <span class="rpm-readout"><span id="spinrpm">12</span> RPM</span>
-          </label>
-          <input id="spinspeed" type="range" min="1" max="120" step="1" value="12" aria-label="Speed, turns a minute">
-          <div class="preset-row" role="group" aria-label="RPM presets">
-            <button type="button" class="preset-chip" data-rpm-preset="6">6 rpm</button>
-            <button type="button" class="preset-chip active" data-rpm-preset="12">12 rpm</button>
-            <button type="button" class="preset-chip" data-rpm-preset="30">30 rpm</button>
-            <button type="button" class="preset-chip" data-rpm-preset="60">60 rpm</button>
-          </div>
-        </div>
-
-        <div class="spin-control-group">
-          <label class="spinrow" for="spinturns">
-            <span>Target Turns</span>
-            <input id="spinturns" type="text" inputmode="numeric" placeholder="continuous" aria-label="Turns: stop after this many (empty = keep spinning)">
-          </label>
-          <div class="preset-row" role="group" aria-label="Turn count presets">
-            <button type="button" class="preset-chip" data-turns-preset="5">5</button>
-            <button type="button" class="preset-chip" data-turns-preset="15">15</button>
-            <button type="button" class="preset-chip" data-turns-preset="30">30</button>
-            <button type="button" class="preset-chip active" data-turns-preset="">∞ Continuous</button>
-          </div>
-        </div>
-
-        <div class="spin-readout-box">
-          <div id="spinstate" class="spinstate">Not spinning.</div>
-          <div id="spinbar" class="spinbar hidden"><i style="width:0%"></i></div>
-          <div class="spin-footer">
-            <div id="spinby" class="spinby">Ready for manual or synced spin.</div>
-          </div>
-        </div>
-      </section>
-
-      <section class="card bridge-card" id="bridge-panel" aria-label="Ecosystem connection status">
-        <div class="card-head">
-          <h4>Connection Status</h4>
-        </div>
-        <p id="bridge-summary" class="bridge-summary">Checking whether the Spider 3.0 browser extension is active in this tab…</p>
-
-        <div class="bridge-layers">
-          <div class="layer-row">
-            <span class="layer-name">Tab &amp; Browser Spin</span>
-            <span class="layer-badge ok" id="layer-local-status">Active · LocalSync</span>
-          </div>
-          <div class="layer-row">
-            <span class="layer-name">Spider 3.0 Extension</span>
-            <span class="layer-badge standby" id="layer-spider-status">Checking…</span>
-          </div>
-          <div class="layer-row">
-            <span class="layer-name">Private Cloud HQ</span>
-            <span class="layer-badge ok">Sign-In Protected</span>
-          </div>
-        </div>
-
-        <div class="bridge-actions">
-          <button id="bridge-recheck" class="small" type="button">↻ Re-check Spider</button>
-          <button id="bridge-guide-toggle" class="small" type="button" aria-expanded="false" aria-controls="bridge-guide">How Spider Links</button>
-        </div>
-
-        <div id="bridge-guide" class="bridge-guide hidden">
-          <strong>Linking Spider 3.0 on Desktop (Optional):</strong>
-          <ol>
-            <li>Cloud HQ desks open in any signed-in browser (including iPhone) without needing Spider.</li>
-            <li>To sync live spin with Spider on desktop Chrome or Edge, load Spider 3.0+ in <code>chrome://extensions</code> or <code>edge://extensions</code> (<code>cavemanfocus.si</code> is pre-authorized in <code>manifest.json</code>).</li>
-            <li>If you just reloaded the extension, click <strong>↻ Re-check Spider</strong> or refresh this tab.</li>
-          </ol>
-        </div>
-      </section>
-    </aside>
-  </main>
-
-  <!-- Cohesive Workspace Desks Dock (Preserving All Original Cloud HQ & Dust URLs) -->
-  <section class="systems-door" id="desks-dock" aria-label="Caveman Focus HQ">
-    <div class="dock-header">
-      <div class="dock-title-group">
-        <h2>Systems on SPHERE</h2>
-        <p>Hover or press <kbd>1</kbd>–<kbd>5</kbd> to locate on the sphere, or click any desk to open in private Cloud HQ.</p>
+    <section class="panel spider-panel" id="bridge-panel" aria-labelledby="spider-title">
+      <div class="panel-head">
+        <h2 id="spider-title">Spider link</h2>
+        <span id="link" class="status-chip checking" role="status">Checking</span>
       </div>
-      <a id="hq-open-dock" class="hq-entry" href="https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site" data-beacon-id="hq">
-        <span>Open the full workspace and Dust shortcuts</span>
-        <span aria-hidden="true">→</span>
-      </a>
-    </div>
-
-    <nav class="systems-links" aria-label="Workspace desks">
-      <a id="desk-tasks" class="desk-card" style="--signal:#bef264" data-beacon-id="tasks" href="https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site/?desk=tasks">
-        <div>
-          <div class="desk-card-top">
-            <span class="desk-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
-            </span>
-            <span class="desk-badges"><kbd>1</kbd><span class="desk-signal"></span></span>
-          </div>
-          <span class="desk-name">Tasks</span>
-          <span class="desk-copy">Active priorities, execution queues, and daily focus loops.</span>
-        </div>
-        <div class="desk-foot">
-          <span>?desk=tasks</span>
-          <span aria-hidden="true">↗</span>
-        </div>
-      </a>
-
-      <a id="desk-notes" class="desk-card" style="--signal:#56ccf2" data-beacon-id="notes" href="https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site/?desk=notes">
-        <div>
-          <div class="desk-card-top">
-            <span class="desk-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8"/><path d="M8 17h5"/></svg>
-            </span>
-            <span class="desk-badges"><kbd>2</kbd><span class="desk-signal"></span></span>
-          </div>
-          <span class="desk-name">Notes</span>
-          <span class="desk-copy">Field memos, continuity records, and structured working drafts.</span>
-        </div>
-        <div class="desk-foot">
-          <span>?desk=notes</span>
-          <span aria-hidden="true">↗</span>
-        </div>
-      </a>
-
-      <a id="desk-links" class="desk-card" style="--signal:#fb923c" data-beacon-id="links" href="https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site/?desk=links">
-        <div>
-          <div class="desk-card-top">
-            <span class="desk-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
-            </span>
-            <span class="desk-badges"><kbd>3</kbd><span class="desk-signal"></span></span>
-          </div>
-          <span class="desk-name">Links</span>
-          <span class="desk-copy">Curated references, live endpoints, and verified source vaults.</span>
-        </div>
-        <div class="desk-foot">
-          <span>?desk=links</span>
-          <span aria-hidden="true">↗</span>
-        </div>
-      </a>
-
-      <a id="desk-images" class="desk-card" style="--signal:#34d399" data-beacon-id="images" href="https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site/?desk=images">
-        <div>
-          <div class="desk-card-top">
-            <span class="desk-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
-            </span>
-            <span class="desk-badges"><kbd>4</kbd><span class="desk-signal"></span></span>
-          </div>
-          <span class="desk-name">Images</span>
-          <span class="desk-copy">Camera Archive for fast iPhone-to-desktop shop photo handoff.</span>
-        </div>
-        <div class="desk-foot">
-          <span>?desk=images</span>
-          <span aria-hidden="true">↗</span>
-        </div>
-      </a>
-
-      <a id="desk-workbench" class="desk-card" style="--signal:#f5b841" data-beacon-id="workbench" href="https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site/?desk=workbench">
-        <div>
-          <div class="desk-card-top">
-            <span class="desk-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
-            </span>
-            <span class="desk-badges"><kbd>5</kbd><span class="desk-signal"></span></span>
-          </div>
-          <span class="desk-name">Workbench</span>
-          <span class="desk-copy">SPHERE Workbench, RedHawk annex, and Mara → Jules → Ren Job Rooms.</span>
-        </div>
-        <div class="desk-foot">
-          <span>?desk=workbench</span>
-          <span aria-hidden="true">↗</span>
-        </div>
-      </a>
-    </nav>
+      <p id="bridge-summary" class="bridge-summary">Looking for the Spider extension in this browser.</p>
+      <p class="aside">Spider is optional. Phones and Cloud HQ work fine without it.</p>
+      <div class="panel-actions">
+        <button id="bridge-recheck" class="btn btn-quiet" type="button">Check again</button>
+      </div>
+      <details class="howto">
+        <summary>How to link Spider</summary>
+        <ol>
+          <li>Use desktop Chrome or Edge with Spider 3.0 or newer loaded from <code>chrome://extensions</code> or <code>edge://extensions</code>. This site is already on Spider’s list, so there’s nothing to approve.</li>
+          <li>Come back to this tab. If you just reloaded Spider, press <strong>Check again</strong> or refresh.</li>
+          <li>Once linked, a spin started here or on Spider’s SPHERE page shows up in both.</li>
+        </ol>
+      </details>
+    </section>
   </section>
 
-  <footer class="site-footer">
-    <span>Caveman Focus · Public SPHERE Front Door (private data stays inside authenticated Cloud HQ)</span>
-    <span>Shortcuts: <kbd>1</kbd>–<kbd>6</kbd> focus beacon · <kbd>Space</kbd> toggle spin · <kbd>/</kbd> quick jump</span>
-  </footer>
+  <section class="faq wrap" id="questions" aria-labelledby="faq-title">
+    <h2 id="faq-title">Questions</h2>
+    <div class="faq-list">
+      <details id="faq-what">
+        <summary>What is SPHERE?</summary>
+        <p>SPHERE is the public front door to Caveman Focus. Each numbered marker on the sphere is a desk inside Cloud HQ, the private workspace. Pick one and sign in to use it.</p>
+      </details>
+      <details id="faq-private">
+        <summary>Is any of my data on this page?</summary>
+        <p>No. This page is public and holds no private data and no keys. Your desks live in Cloud HQ, which asks you to sign in. The page loads nothing from other sites and has no trackers. Your spin settings and a few display choices, like your last desk, are remembered only in this browser.</p>
+      </details>
+      <details id="faq-signin">
+        <summary>Why does Cloud HQ ask me to sign in with ChatGPT?</summary>
+        <p>Cloud HQ is hosted on ChatGPT Sites, so it uses your ChatGPT sign-in to check it’s you before any desk opens. SPHERE never sees your password.</p>
+      </details>
+      <details id="faq-spider">
+        <summary>Do I need Spider?</summary>
+        <p>No. Spider is an optional extension for desktop Chrome or Edge. It keeps the spin here in step with Spider’s own SPHERE page. Phones and Cloud HQ work without it.</p>
+      </details>
+      <details id="faq-colors">
+        <summary>What do the marker colors mean?</summary>
+        <p>They’re temper colors: the colors steel turns as it heats, from pale straw through bronze and purple to blue and gray. Each desk gets one, in key order.</p>
+      </details>
+    </div>
+  </section>
+</main>
+
+<footer class="title-block wrap" aria-label="About this page">
+  <dl class="tb-grid">
+    <div class="tb-cell tb-name"><dt>Drawing</dt><dd>SPHERE front door</dd></div>
+    <div class="tb-cell"><dt>Owner</dt><dd>Caveman Focus</dd></div>
+    <div class="tb-cell"><dt>Revision</dt><dd>D, 3 Dec 2026 <button type="button" class="btn btn-text" id="whatsnew-open" aria-haspopup="dialog" aria-controls="whatsnew">What’s new</button></dd></div>
+    <div class="tb-cell"><dt>Material</dt><dd>Public page. Private data stays in Cloud HQ.</dd></div>
+    <div class="tb-cell"><dt>Scale</dt><dd>1 marker = 1 desk</dd></div>
+    <div class="tb-cell tb-keys"><dt>Shortcuts</dt><dd><kbd>/</kbd> find a desk, <kbd>1</kbd>–<kbd>6</kbd> pick a desk, <kbd>Space</kbd> spin or stop, <kbd>R</kbd> recenter, <kbd>Esc</kbd> close</dd></div>
+  </dl>
+  <p class="copyright">© <span id="year">2026</span> Caveman Focus. Est. 2026.</p>
+</footer>
+
+<div class="mobile-dock" id="mobile-dock">
+  <button type="button" class="btn btn-quiet" data-open-finder>Find a desk</button>
+  <a class="btn btn-primary" href="https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site">Open workspace</a>
 </div>
 
-<!-- Quick Jump Command Palette Dialog -->
-<div id="quick-jump-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="cmd-dialog-title">
-  <div class="command-dialog">
-    <h2 id="cmd-dialog-title" class="sr-only">Quick Jump &amp; Orbital Commands</h2>
-    <div class="cmd-search-bar">
-      <span aria-hidden="true" style="color:var(--accent-ice)">◎</span>
-      <input id="cmd-input" type="text" placeholder="Jump to a Cloud HQ desk or trigger a SPHERE command…" autocomplete="off" aria-label="Filter desks and commands">
-      <button id="cmd-close" class="small" type="button">Esc</button>
+<dialog id="finder" class="finder" aria-labelledby="finder-title">
+  <div class="finder-inner">
+    <h2 id="finder-title" class="sr-only">Find a desk or a command</h2>
+    <div class="finder-bar">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
+      <input id="cmd-input" type="text" placeholder="Type a desk or a command" autocomplete="off" spellcheck="false"
+        role="combobox" aria-expanded="true" aria-controls="cmd-list" aria-autocomplete="list" aria-label="Find a desk or a command">
+      <button type="button" class="btn btn-text" id="finder-close">Close</button>
     </div>
-    <div id="cmd-list" class="cmd-list" role="listbox" aria-label="Matching destinations and actions"></div>
+    <ul id="cmd-list" class="cmd-list" role="listbox" aria-label="Matches"></ul>
+    <p class="finder-foot"><kbd>↑</kbd> <kbd>↓</kbd> to move, <kbd>Enter</kbd> to go, <kbd>Esc</kbd> to close</p>
   </div>
-</div>
+</dialog>
+
+<dialog id="whatsnew" class="sheet" aria-labelledby="whatsnew-title">
+  <h2 id="whatsnew-title">Revisions</h2>
+  <p>Like a shop drawing, each change to this page gets a letter.</p>
+  <table class="rev-table">
+    <thead><tr><th scope="col">Rev</th><th scope="col">What changed</th><th scope="col">Date</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">D</th><td>Rebuilt the front door: a clearer first screen with one main button, a sphere you can read like a dial, a parts list of desks, named spin speeds, a phone layout with the button in reach, plain-English answers, fonts served from this site, icons, link previews, and a page for wrong turns.</td><td>3 Dec 2026</td></tr>
+      <tr><th scope="row">C</th><td>The orbital workspace: six beacons, the Spin Drive and Quick Jump.</td><td>3 Dec 2026</td></tr>
+      <tr><th scope="row">B</th><td>Desk links into Cloud HQ, then the Workbench link.</td><td>2 Dec 2026</td></tr>
+      <tr><th scope="row">A</th><td>First SPHERE 3D site on cavemanfocus.si, with spin sync for Spider.</td><td>26 Nov 2026</td></tr>
+    </tbody>
+  </table>
+  <form method="dialog" class="sheet-actions"><button class="btn btn-quiet">Close</button></form>
+</dialog>
+
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+<noscript><p class="noscript">The sphere needs JavaScript, but every desk is still one click away in the parts list.</p></noscript>
 
 <script type="module" src="site.js"></script>
 </body>
