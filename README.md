@@ -1,34 +1,29 @@
-# SPHERE website
+# SPHERE — Caveman Focus Orbital Workspace (`cavemanfocus.si`)
 
-A sphere with the same Spin card as Spider's SPHERE page. With Spider in the same
-browser, the two keep the same spin: change it here and SPHERE follows, change it on
-SPHERE and this page follows. The top of the page says whether it is linked.
+Public interactive 3D SPHERE front door for **Caveman Focus**, deployed via GitHub Pages at [https://cavemanfocus.si/](https://cavemanfocus.si/).
 
-The page is these 4 files: `index.html`, `site.js`, `spin.js`, `site.css`.
-`spin.js` is a copy of `extension/lib/spin.js`. Keep them identical (test 69 checks this).
+All private data and AI workflows remain strictly inside authenticated **Caveman Focus Cloud HQ** (`https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site`).
 
-## Open it on this PC
+## Architecture & Files
 
-Double-click `serve.py`, or run:
+The site is pure static HTML, CSS, and ES modules with zero build step and zero runtime dependencies:
 
+- `index.html` — Orbital workspace layout, accessible navigation dock (`Tasks`, `Notes`, `Links`, `Images`, `Workbench`, and `Full Workspace & Dust`), Quick Jump command palette (`/` or `Ctrl+K`), and `<meta name="spider-sphere-site" content="1">` bridge marker.
+- `site.css` — Responsive dark orbital design system, glass surfaces, and `prefers-reduced-motion` support.
+- `site.js` — 60fps 3D geodesic sphere projection, interactive orbital beacons, smooth camera slerp/inertia, honest Spider 3.0 handshake, and Spin Drive controller.
+- `spin.js` — Shared deterministic clock-based spin state engine (kept byte-for-byte identical to `spider/extension/lib/spin.js`).
+- `CNAME` / `.nojekyll` — GitHub Pages domain (`cavemanfocus.si`) and static serving configuration.
+
+## Spider 3.0 Live Spin Sync
+
+- With **Spider 3.0+** loaded in desktop Chrome or Edge (`https://cavemanfocus.si/*` is pre-listed in `extension/manifest.json`), `extension/sphere-bridge.js` wakes on `<meta name="spider-sphere-site">` and bidirectionally syncs `sphereSpin` (`chrome.storage.local`) with this page.
+- Without Spider (for example on iPhone, Safari, or another browser profile), the site runs cleanly in **Standalone · Local Browser Sync** mode (`localStorage` sync across tabs) while all Cloud HQ desks remain directly accessible.
+
+## Script & Test API
+
+```js
+window.sphereSite.spin({ turns: 30, rpm: 20 });
+window.sphereSite.stopSpin();
+window.sphereSite.spinState();
+window.sphereSite.focusBeacon('workbench');
 ```
-python C:\Spider2\site\serve.py
-```
-
-Then open http://127.0.0.1:8000 in Edge or Chrome. `serve.py` is `python -m http.server`
-that always sends `.js` as JavaScript (on some Windows PCs Python reads `text/plain` for
-`.js` from the registry, and the browser then refuses to run the page's code).
-
-## Put it on your own address
-
-Upload the 4 files anywhere that serves static pages. To link it to Spider, add the
-address to `content_scripts` > `matches` in `extension/manifest.json`, for example
-`"https://sphere.example.com/*"`, and click Spider's Reload arrow in edge://extensions.
-Spider's bridge (`extension/sphere-bridge.js`) only wakes on a page that has
-`<meta name="spider-sphere-site">`, and it only passes the spin, nothing else.
-
-Without Spider, the spin is kept in this browser and shared by its tabs of this site.
-
-## For scripts
-
-`window.sphereSite.spin({ turns: 30, rpm: 20 })`, `sphereSite.stopSpin()`, `sphereSite.spinState()`.
