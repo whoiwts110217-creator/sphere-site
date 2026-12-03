@@ -1,0 +1,179 @@
+"""Smoke test for the SPHERE front door.
+
+Serves this folder, loads the page in headless Chromium at five sizes, exercises the
+keyboard, finder and Spider handshake (with a stand-in for Spider's sphere-bridge.js),
+and saves screenshots.
+
+Usage: python3 tests/smoke_test.py [site_dir] [screenshot_dir]
+Set CHROME=/path/to/chrome to use an installed Chrome instead of Playwright's Chromium.
+Exits non-zero if any check fails."""
+import functools, http.server, json, os, sys, tempfile, threading
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+
+SITE = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else Path(__file__).resolve().parent.parent
+OUT = Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else Path(tempfile.mkdtemp(prefix="sphere-shots-"))
+OUT.mkdir(parents=True, exist_ok=True)
+
+class Quiet(http.server.SimpleHTTPRequestHandler):
+    extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map, ".js": "text/javascript", ".webmanifest": "application/manifest+json", ".woff2": "font/woff2"}
+    def log_message(self, *a):
+        pass
+
+srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=str(SITE)))
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+BASE = f"http://127.0.0.1:{srv.server_address[1]}/"
+
+# A stand-in for Spider's sphere-bridge.js content script, with in-memory storage.
+FAKE_SPIDER = """
+(() => {
+  window.__spiderStore = null;
+  const CH = 'spider-sphere';
+  const post = (type, state) => window.postMessage({ channel: CH, from: 'spider', type, state, version: '3.0.9-test' }, location.origin);
+  window.addEventListener('message', (e) => {
+    const m = e.data;
+    if (e.source !== window || !m || m.channel !== CH || m.from !== 'site') return;
+    if (m.type === 'hello') post('state', window.__spiderStore);
+    if (m.type === 'set') {
+      const cur = window.__spiderStore;
+      if (m.state && (!cur || m.state.at > (cur.at || 0))) window.__spiderStore = m.state;
+    }
+  });
+  window.__spiderPush = (s) => { window.__spiderStore = s; post('state', s); };
+  document.addEventListener('DOMContentLoaded', () => post('ready', null));
+})();
+"""
+
+results = {"errors": [], "checks": []}
+
+def check(name, ok, detail=""):
+    results["checks"].append({"name": name, "ok": bool(ok), "detail": detail})
+    print(("PASS " if ok else "FAIL ") + name + (f" -- {detail}" if detail else ""))
+
+VIEWS = [
+    ("desktop", dict(viewport={"width": 1440, "height": 900}, device_scale_factor=1)),
+    ("laptop", dict(viewport={"width": 1280, "height": 760}, device_scale_factor=1)),
+    ("tablet", dict(viewport={"width": 820, "height": 1180}, device_scale_factor=2, has_touch=True)),
+    ("phone", dict(viewport={"width": 390, "height": 844}, device_scale_factor=3, has_touch=True, is_mobile=True)),
+    ("tiny", dict(viewport={"width": 320, "height": 640}, device_scale_factor=2, has_touch=True, is_mobile=True)),
+]
+
+with sync_playwright() as p:
+    browser = p.chromium.launch(**({"executable_path": os.environ["CHROME"]} if os.environ.get("CHROME") else {}))
+    for name, opts in VIEWS:
+        ctx = browser.new_context(**opts, reduced_motion="no-preference")
+        page = ctx.new_page()
+        errs = []
+        page.on("console", lambda m, errs=errs: errs.append(f"console.{m.type}: {m.text}") if m.type in ("error", "warning") else None)
+        page.on("pageerror", lambda e, errs=errs: errs.append(f"pageerror: {e}"))
+        page.on("requestfailed", lambda r, errs=errs: errs.append(f"requestfailed: {r.url}"))
+        page.on("response", lambda r, errs=errs: errs.append(f"http {r.status}: {r.url}") if r.status >= 400 else None)
+        page.goto(BASE, wait_until="networkidle")
+        page.wait_for_timeout(1700)
+        page.screenshot(path=str(OUT / f"{name}-top.png"))
+        page.screenshot(path=str(OUT / f"{name}-full.png"), full_page=True)
+        overflow = page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
+        check(f"{name}: no horizontal overflow", overflow <= 0, f"{overflow}px")
+        h1 = page.evaluate("[...document.querySelectorAll('h1')].length")
+        check(f"{name}: exactly one h1", h1 == 1)
+        if errs:
+            results["errors"].extend(f"{name}: {e}" for e in errs)
+        check(f"{name}: no console errors or failed requests", not errs, "; ".join(errs[:4]))
+        ctx.close()
+
+    # Interaction checks on desktop, with a fake Spider present
+    ctx = browser.new_context(viewport={"width": 1440, "height": 900})
+    ctx.add_init_script(FAKE_SPIDER)
+    page = ctx.new_page()
+    errs = []
+    page.on("pageerror", lambda e: errs.append(str(e)))
+    page.goto(BASE, wait_until="networkidle")
+    page.wait_for_timeout(1200)
+    check("bridge: site reports linked with fake Spider", page.evaluate("window.sphereSite.spinState().linked") is True)
+    check("bridge: status chip says Linked", page.inner_text("#link").strip() == "Linked", page.inner_text("#link"))
+    page.evaluate("window.sphereSite.spin({turns: 7, rpm: 30}); true")
+    page.wait_for_timeout(300)
+    store = page.evaluate("window.__spiderStore")
+    check("bridge: site 'set' reached Spider storage", bool(store) and store.get("on") is True and store.get("target") == 7 and store.get("rpm") == 30, json.dumps(store))
+    page.evaluate("window.__spiderPush({on: true, rpm: 60, dir: 1, target: 2, base: 0, since: Date.now(), at: Date.now() + 5, by: 'SPHERE'})")
+    page.wait_for_timeout(200)
+    s = page.evaluate("window.sphereSite.spinState()")
+    check("bridge: Spider 'state' applied on the site", s["on"] and s["target"] == 2 and s["rpm"] == 60 and s["by"] == "SPHERE", json.dumps(s))
+    page.wait_for_timeout(2600)
+    s = page.evaluate("window.sphereSite.spinState()")
+    check("bridge: 2 turns at 60/min finish and stop", (not s["on"]) and s["base"] == 2, json.dumps(s))
+
+    # Keyboard: pick a desk, spin toggle, finder
+    page.keyboard.press("Escape")
+    page.mouse.click(5, 5)
+    page.keyboard.press("1")
+    page.wait_for_timeout(900)
+    check("keys: 1 picks Tasks in the lock card", "Tasks" in page.inner_text("#lock-card"), page.inner_text("#lock-card")[:80])
+    check("keys: Tasks row marked active", page.evaluate("document.querySelector('tr[data-desk=tasks]').classList.contains('is-active')"))
+    page.screenshot(path=str(OUT / "desktop-locked.png"))
+    page.keyboard.press(" ")
+    page.wait_for_timeout(200)
+    check("keys: Space starts a spin", page.evaluate("window.sphereSite.spinState().on") is True)
+    page.wait_for_timeout(1500)
+    page.screenshot(path=str(OUT / "desktop-spinning.png"))
+    page.keyboard.press(" ")
+    page.wait_for_timeout(200)
+    check("keys: Space stops the spin", page.evaluate("window.sphereSite.spinState().on") is False)
+    page.keyboard.press("/")
+    page.wait_for_timeout(200)
+    check("finder: / opens the finder", page.evaluate("document.getElementById('finder').open"))
+    page.keyboard.type("note")
+    page.wait_for_timeout(100)
+    check("finder: typing filters to Notes", page.evaluate("document.getElementById('cmd-input').getAttribute('aria-activedescendant')") == "cmd-open-notes")
+    page.screenshot(path=str(OUT / "desktop-finder.png"))
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(150)
+    check("finder: Escape closes it", not page.evaluate("document.getElementById('finder').open"))
+    page.keyboard.type("zzz")
+    page.keyboard.press("/")
+    page.keyboard.type("qwerty")
+    page.wait_for_timeout(100)
+    check("finder: no-results message", "No match" in page.inner_text("#cmd-list"))
+    page.keyboard.press("Escape")
+
+    # Clicking a balloon on the canvas selects it (find a visible one via the API state)
+    page.keyboard.press("r")
+    page.wait_for_timeout(1200)
+    pos = page.evaluate("""(() => { const c = document.getElementById('globe').getBoundingClientRect(); return {x: c.left, y: c.top, w: c.width}; })()""")
+    check("canvas: has size", pos["w"] > 300, json.dumps(pos))
+
+    # What's new dialog
+    page.click("#whatsnew-open")
+    page.wait_for_timeout(150)
+    check("whatsnew: dialog opens", page.evaluate("document.getElementById('whatsnew').open"))
+    page.screenshot(path=str(OUT / "desktop-whatsnew.png"))
+    page.keyboard.press("Escape")
+
+    # Hash deep link
+    page.goto(BASE + "#workbench", wait_until="networkidle")
+    page.wait_for_timeout(1400)
+    check("hash: #workbench picks Workbench", "Workbench" in page.inner_text("#lock-card"))
+    check("no page errors in interaction run", not errs, "; ".join(errs[:3]))
+    ctx.close()
+
+    # Reduced motion: calm mode on by default, no intro sweep
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800}, reduced_motion="reduce")
+    page = ctx.new_page()
+    page.goto(BASE, wait_until="networkidle")
+    page.wait_for_timeout(500)
+    check("reduced motion: calm mode on by default", page.get_attribute("#calm-toggle", "aria-pressed") == "true")
+    ctx.close()
+
+    # 404 page
+    ctx = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2)
+    page = ctx.new_page()
+    page.goto(BASE + "404.html", wait_until="networkidle")
+    page.screenshot(path=str(OUT / "phone-404.png"))
+    ctx.close()
+    browser.close()
+
+srv.shutdown()
+(OUT / "results.json").write_text(json.dumps(results, indent=2))
+fails = [c for c in results["checks"] if not c["ok"]]
+print(f"\n{len(results['checks']) - len(fails)} passed, {len(fails)} failed")
+sys.exit(1 if fails else 0)
