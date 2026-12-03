@@ -7,12 +7,20 @@
 <meta name="spider-sphere-site" content="1">
 <title>SPHERE website - Caveman Focus</title>
 <link rel="stylesheet" href="site.css">
+<style>
+.systems-door{padding:18px clamp(16px,5vw,56px);border-bottom:1px solid var(--line);background:#0c1529}.systems-door h1{font-size:clamp(1.3rem,4vw,2.2rem);margin:0;letter-spacing:-.04em}.systems-door p{font-size:.95rem;color:#c2cee6;margin:.25rem 0 .75rem}.systems-links{display:flex;flex-wrap:wrap;gap:.5rem}.systems-links a{--signal:#dfff8b;display:inline-flex;align-items:center;gap:.45rem;min-height:44px;padding:.45rem .75rem;border:1px solid var(--signal);border-radius:99px;text-decoration:none;color:#f1f5ff;font-size:.95rem}.systems-links a:before{content:'';height:.65rem;width:.65rem;border-radius:50%;background:var(--signal);box-shadow:0 0 10px var(--signal)}.systems-links a:hover,.systems-links a:focus-visible{background:#273852;outline-color:#fff}.systems-links a:nth-child(2){--signal:#d4bfff}.systems-links a:nth-child(3){--signal:#ffba93}.systems-links a:nth-child(4){--signal:#98f0da}.hq-entry{display:inline-block;color:#dfff8b;margin-top:.72rem}.stage canvas{max-height:65vh}@media(max-width:700px){html,body{height:auto;min-height:100%}.stage canvas{height:360px}}
+</style>
 </head>
 <body>
 <header class="top">
   <div class="brand"><span class="glyph">◎</span> SPHERE <small>website</small></div>
   <div id="link" class="link off" role="status">Looking for Spider...</div>
 </header>
+<section class="systems-door" aria-label="Caveman Focus HQ">
+<h1>Systems on SPHERE</h1><p>Start from a big dot. Your work opens in private HQ.</p>
+<nav class="systems-links" aria-label="Workspace desks"><a href="https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site/?desk=tasks">Tasks</a><a href="https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site/?desk=notes">Notes</a><a href="https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site/?desk=links">Links</a><a href="https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site/?desk=images">Images</a></nav>
+<a class="hq-entry" href="https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site">Open the full workspace and Dust shortcuts</a>
+</section>
 <main class="stage">
   <canvas id="globe" aria-label="The sphere. Drag it to turn it, or use the Spin controls."></canvas>
   <section class="card" id="spincard" aria-label="Spin the sphere">
