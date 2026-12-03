@@ -1,7 +1,8 @@
-// site.js -- SPHERE front door, Rev D.
+// site.js -- SPHERE front door, Rev E.
 // Draws the sphere like a shop drawing (graduated ring, numbered balloons,
 // dashed hidden lines), runs the spin drive, and keeps the spin in step with
-// Spider 3.0 and other tabs.
+// Spider 3.0 and other tabs. Rev E adds Daylight Ops, a home desk, last-opened
+// times, copy-link, a shortcut sheet, Let the sphere decide and spin stats.
 //
 // Contract with Spider (keep it): the <meta name="spider-sphere-site"> tag,
 // window.postMessage on channel "spider-sphere" (site sends hello/set, Spider
@@ -17,29 +18,34 @@ const JOB_ROOMS = `${HQ}/?room=shop&job=rooms`;
 const CH = 'spider-sphere';
 const LOCAL = 'sphereSpin';
 const CALM_KEY = 'sphereCalmMode';
+const THEME_KEY = 'sphereTheme';
 const PREFS_KEY = 'sphereFrontDoor';
-const REVISION = 'D';
+const REVISION = 'E';
 const TAU = Math.PI * 2;
 const DEG = Math.PI / 180;
 
 // The six desks. Ids are stable: Spider and old links use them.
 const DESKS = [
-  { id: 'tasks', key: '1', name: 'Tasks', use: 'Keep today’s priorities and open jobs in one queue.', url: `${HQ}/?desk=tasks`, color: '#f2dfa2', lat: 26, lon: -34 },
-  { id: 'notes', key: '2', name: 'Notes', use: 'Write memos and keep running notes on each job.', url: `${HQ}/?desk=notes`, color: '#dcaa4a', lat: 12, lon: 42 },
-  { id: 'links', key: '3', name: 'Links', use: 'Save the references and sites you keep going back to.', url: `${HQ}/?desk=links`, color: '#cf8a4e', lat: -18, lon: 112 },
-  { id: 'images', key: '4', name: 'Photos', use: 'Move ordinary shop photos from your phone to your computer.', url: `${HQ}/?desk=images`, color: '#a98be0', lat: -26, lon: -112 },
-  { id: 'workbench', key: '5', name: 'Workbench', use: 'Run Job Rooms with Mara, Jules and Ren, and step into the RedHawk annex.', url: `${HQ}/?desk=workbench`, sub: { label: 'Open Job Rooms', url: JOB_ROOMS }, color: '#5e95ec', lat: 40, lon: 160 },
-  { id: 'hq', key: '6', name: 'Full workspace', use: 'See every desk in one place, plus Dust, where nothing gets lost.', url: HQ, color: '#a7c7da', lat: -46, lon: 8 },
+  { id: 'tasks', key: '1', name: 'Tasks', goto: 'Tasks', use: 'Keep today’s priorities and open jobs in one queue.', url: `${HQ}/?desk=tasks`, lat: 26, lon: -34 },
+  { id: 'notes', key: '2', name: 'Notes', goto: 'Notes', use: 'Write memos and keep running notes on each job.', url: `${HQ}/?desk=notes`, lat: 12, lon: 42 },
+  { id: 'links', key: '3', name: 'Links', goto: 'Links', use: 'Save the references and sites you keep going back to.', url: `${HQ}/?desk=links`, lat: -18, lon: 112 },
+  { id: 'images', key: '4', name: 'Photos', goto: 'Photos', use: 'Move ordinary shop photos from your phone to your computer.', url: `${HQ}/?desk=images`, lat: -26, lon: -112 },
+  { id: 'workbench', key: '5', name: 'Workbench', goto: 'the Workbench', use: 'Run Job Rooms with Mara, Jules and Ren, and step into the RedHawk annex.', url: `${HQ}/?desk=workbench`, sub: { label: 'Open Job Rooms', url: JOB_ROOMS }, lat: 40, lon: 160 },
+  { id: 'hq', key: '6', name: 'Full workspace', goto: 'the full workspace', use: 'See every desk in one place, plus Dust, where nothing gets lost.', url: HQ, lat: -46, lon: 8 },
 ];
 const DESK_BY_ID = new Map(DESKS.map((d) => [d.id, d]));
 const HASH_ALIASES = { photos: 'images', workspace: 'hq', 'full-workspace': 'hq', 'job-rooms': 'workbench' };
 const PRESET_TURNS = [5, 15, 30];
+const trimSlash = (u) => String(u).replace(/\/$/, '');
+const URL_TO_DESK = new Map(DESKS.map((d) => [trimSlash(d.url), d.id]));
+URL_TO_DESK.set(trimSlash(JOB_ROOMS), 'workbench');
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => Array.from(el.querySelectorAll(s));
 const root = document.documentElement;
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const coarsePointer = window.matchMedia('(pointer: coarse)');
+const lightQuery = window.matchMedia('(prefers-color-scheme: light)');
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
 function load(key, fallback) {
@@ -48,11 +54,32 @@ function load(key, fallback) {
 function save(key, value) {
   try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) { /* private mode */ }
 }
+function todayKey(n = new Date()) {
+  return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`;
+}
+function ago(ts) {
+  const s = (Date.now() - ts) / 1000;
+  if (s < 60) return 'just now';
+  const m = Math.round(s / 60);
+  if (m < 60) return `${m} minute${m === 1 ? '' : 's'} ago`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `${h} hour${h === 1 ? '' : 's'} ago`;
+  const d = Math.floor(h / 24);
+  if (d < 2) return 'yesterday';
+  if (d < 7) return `${d} days ago`;
+  return 'on ' + new Date(ts).toLocaleDateString([], { day: 'numeric', month: 'short' });
+}
 
-// ------------------------------------------------------------------ preferences
-const prefs = Object.assign({ visits: 0, last: null, seen: [], orbitDone: false, labels: true }, load(PREFS_KEY, {}) || {});
+// ------------------------------------------------------------------ preferences (this browser only)
+const prefs = Object.assign(
+  { visits: 0, last: null, home: null, seen: [], orbitDone: false, labels: true, opened: {}, spunDay: '', spunToday: 0 },
+  load(PREFS_KEY, {}) || {}
+);
 prefs.visits = (Number(prefs.visits) || 0) + 1;
 prefs.seen = Array.isArray(prefs.seen) ? prefs.seen.filter((id) => DESK_BY_ID.has(id)) : [];
+if (!DESK_BY_ID.has(prefs.home)) prefs.home = null;
+if (!prefs.opened || typeof prefs.opened !== 'object') prefs.opened = {};
+if (prefs.spunDay !== todayKey()) { prefs.spunDay = todayKey(); prefs.spunToday = 0; }
 save(PREFS_KEY, prefs);
 
 let calm = (() => {
@@ -87,6 +114,7 @@ let linked = false;
 let spiderVersion = '';
 let bridgeChecking = true;
 let handshakeTimer = null;
+let nudgedFor = 0;
 
 const post = (type, state) => window.postMessage({ channel: CH, from: 'site', type, state }, location.origin);
 
@@ -137,6 +165,28 @@ function renderSpin(full) {
     : 'Ready when you are.';
   $$('[data-rpm-preset]').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.rpmPreset) === spin.rpm)));
   $$('[data-turns-preset]').forEach((b) => b.setAttribute('aria-pressed', String(SP.parseTurns(b.dataset.turnsPreset) === spin.target)));
+}
+
+// Spin stats: turns spun today in this browser
+let statsSavedAt = 0;
+function addSpun(turns) {
+  if (!(turns > 0)) return;
+  const k = todayKey();
+  if (prefs.spunDay !== k) { prefs.spunDay = k; prefs.spunToday = 0; }
+  prefs.spunToday += turns;
+  const now = performance.now();
+  if (now - statsSavedAt > 1500) {
+    statsSavedAt = now;
+    save(PREFS_KEY, prefs);
+    renderStats();
+  }
+}
+function renderStats() {
+  const t = prefs.spunDay === todayKey() ? prefs.spunToday : 0;
+  const whole = Math.floor(t + 1e-9);
+  $('#spinstats').textContent = whole >= 1
+    ? `Today in this browser: ${whole.toLocaleString()} turn${whole === 1 ? '' : 's'}, or ${Math.round(t * 360).toLocaleString()}° of spin.`
+    : 'No spin yet today.';
 }
 
 // ------------------------------------------------------------------ Spider handshake (honest: says linked only when Spider answers)
@@ -243,9 +293,15 @@ setInterval(() => {
     setSpin({ on: false }, spin.by || 'SPHERE website');
     toast(SP.describeSpin(spin));
   }
+  // A gentle nudge after ten minutes of continuous spin, once per spin
+  if (spin.on && spin.since && Date.now() - spin.since > 10 * 60000 && nudgedFor !== spin.since && !document.hidden) {
+    nudgedFor = spin.since;
+    toast('Ten minutes of spin. Good moment to stretch.', 4200);
+  }
 }, 500);
 
 $('#bridge-recheck').addEventListener('click', () => probeSpiderBridge());
+$('#decide').addEventListener('click', () => letSphereDecide());
 
 // ------------------------------------------------------------------ calm mode
 function renderCalm() {
@@ -261,6 +317,47 @@ function toggleCalm() {
 }
 $('#calm-toggle').addEventListener('click', toggleCalm);
 renderCalm();
+
+// ------------------------------------------------------------------ theme: night (default) or Daylight Ops, a whiteprint
+const PALETTES = {
+  dark: {
+    ink: '232, 239, 244', plate: 'rgba(11, 31, 51, 0.86)', balloon: '#0b1f33', keyInk: '#e8eff4', keyInkOn: '#0b1f33',
+    labelInk: '#d9e4ec', labelHot: '#ffffff', accent: '#e7c35e', orbit: '231, 195, 94', atmo: '167, 199, 218',
+    body: ['#20507b', '#143a5e', '#0a1d31'], stars: true, limb: 0.5, grid: [0.1, 0.075], hidden: 0.1, ringBack: 0.13, ring: 0.55, tick: [0.8, 0.5], axis: 0.28,
+  },
+  light: {
+    ink: '18, 53, 91', plate: 'rgba(244, 247, 251, 0.92)', balloon: '#ffffff', keyInk: '#12355b', keyInkOn: '#ffffff',
+    labelInk: '#12355b', labelHot: '#06182b', accent: '#9a6a00', orbit: '160, 110, 10', atmo: '18, 53, 91',
+    body: ['#ffffff', '#eef3f9', '#d5e0ec'], stars: false, limb: 0.72, grid: [0.12, 0.09], hidden: 0.17, ringBack: 0.18, ring: 0.7, tick: [0.85, 0.55], axis: 0.4,
+  },
+};
+let theme = root.dataset.theme === 'light' ? 'light' : 'dark';   // set before paint by the script in <head>
+let PAL = PALETTES[theme];
+const deskColor = {};
+function readDeskColors() {
+  const cs = getComputedStyle(root);
+  DESKS.forEach((d) => { deskColor[d.id] = cs.getPropertyValue(`--t${d.key}`).trim() || '#e8eff4'; });
+}
+function storedTheme() {
+  try { const t = localStorage.getItem(THEME_KEY); return t === 'light' || t === 'dark' ? t : null; } catch (e) { return null; }
+}
+function applyTheme(next, persist) {
+  theme = next === 'light' ? 'light' : 'dark';
+  PAL = PALETTES[theme];
+  root.dataset.theme = theme;
+  if (persist) { try { localStorage.setItem(THEME_KEY, theme); } catch (e) { /* private mode */ } }
+  $('#theme-toggle').setAttribute('aria-pressed', String(theme === 'light'));
+  const meta = $('meta[name="theme-color"]');
+  if (meta) meta.setAttribute('content', theme === 'light' ? '#f4f7fb' : '#0b1f33');
+  readDeskColors();
+  wake();
+}
+function toggleTheme() {
+  applyTheme(theme === 'light' ? 'dark' : 'light', true);
+  toast(theme === 'light' ? 'Daylight Ops on.' : 'Night ops on.');
+}
+$('#theme-toggle').addEventListener('click', toggleTheme);
+lightQuery.addEventListener?.('change', (e) => { if (!storedTheme()) applyTheme(e.matches ? 'light' : 'dark', false); });
 
 // ------------------------------------------------------------------ sphere geometry
 const canvas = $('#globe');
@@ -285,6 +382,7 @@ let previewId = null;
 let projected = [];
 let lockPulse = null;
 let pirouette = null;
+let decide = null;
 let shooting = null;
 let nextShootingAt = performance.now() + 60000 + Math.random() * 90000;
 let introStart = null;
@@ -367,9 +465,10 @@ function resize() {
 function motionOK() { return !calm && !reducedMotion.matches; }
 function easeOut(t) { return 1 - Math.pow(1 - t, 3); }
 function easeInOut(t) { return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
+const ink = (a) => `rgba(${PAL.ink}, ${a.toFixed(3)})`;
 
 // Stroke many segments, bucketed by depth so each bucket is one path.
-function strokeSegments(lines, frontOnly, opts) {
+function strokeSegments(lines, opts) {
   const buckets = [[], [], [], [], []];   // 0: hidden (back), 1..4: front by depth
   for (const pts of lines) {
     let prev = null;
@@ -377,8 +476,7 @@ function strokeSegments(lines, frontOnly, opts) {
       const q = project(v);
       if (prev) {
         const z = (prev[2] + q[2]) / 2;
-        const b = z < 0 ? 0 : 1 + Math.min(3, Math.floor(z * 4));
-        if (!(frontOnly && b === 0)) buckets[b].push(prev, q);
+        buckets[z < 0 ? 0 : 1 + Math.min(3, Math.floor(z * 4))].push(prev, q);
       }
       prev = q;
     }
@@ -392,13 +490,8 @@ function strokeSegments(lines, frontOnly, opts) {
       ctx.moveTo(cx + segs[i][0] * R, cy - segs[i][1] * R);
       ctx.lineTo(cx + segs[i + 1][0] * R, cy - segs[i + 1][1] * R);
     }
-    if (b === 0) {
-      ctx.setLineDash(opts.hiddenDash);
-      ctx.strokeStyle = opts.hiddenColor;
-    } else {
-      ctx.setLineDash(opts.dash || []);
-      ctx.strokeStyle = opts.color(b);
-    }
+    ctx.setLineDash(b === 0 ? opts.hiddenDash : []);
+    ctx.strokeStyle = b === 0 ? ink(PAL.hidden) : ink(PAL.grid[0] + b * PAL.grid[1]);
     ctx.stroke();
   }
   ctx.setLineDash([]);
@@ -424,6 +517,7 @@ function strokeHalf(pts, wantFront, cx, cy, R) {
 }
 
 function drawStars(now, cx, cy, R) {
+  if (!PAL.stars) return;
   const parX = motionOK() ? -yaw * 14 : 0;
   const parY = motionOK() ? pitch * 10 : 0;
   for (const s of STARS) {
@@ -447,8 +541,8 @@ function drawShootingStar(now) {
   const tail = 0.18;
   const tx = shooting.x + shooting.dx * Math.max(0, k - tail), ty = shooting.y + shooting.dy * Math.max(0, k - tail);
   const g = ctx.createLinearGradient(tx, ty, hx, hy);
-  g.addColorStop(0, 'rgba(232, 239, 244, 0)');
-  g.addColorStop(1, `rgba(232, 239, 244, ${(0.85 * (1 - t)).toFixed(3)})`);
+  g.addColorStop(0, ink(0));
+  g.addColorStop(1, ink(0.85 * (1 - t)));
   ctx.strokeStyle = g;
   ctx.lineWidth = 1.4;
   ctx.beginPath();
@@ -482,29 +576,29 @@ function draw(now) {
   drawStars(now, cx, cy, R);
   drawShootingStar(now);
 
-  // Back halves of the ring, orbit and axis go behind the sphere body.
+  // Back halves of the ring and orbit go behind the sphere body.
   ctx.lineWidth = lw;
-  ctx.strokeStyle = 'rgba(232, 239, 244, 0.13)';
+  ctx.strokeStyle = ink(PAL.ringBack);
   ctx.setLineDash([]);
   strokeHalf(RING, false, cx, cy, R);
-  ctx.strokeStyle = 'rgba(231, 195, 94, 0.18)';
+  ctx.strokeStyle = `rgba(${PAL.orbit}, 0.2)`;
   ctx.setLineDash([14 * sf, 4 * sf, 3 * sf, 4 * sf]);
   strokeHalf(ORBIT, false, cx, cy, R);
   ctx.setLineDash([]);
 
   // Atmosphere and body
   const atm = ctx.createRadialGradient(cx, cy, R * 0.97, cx, cy, R * 1.16);
-  atm.addColorStop(0, 'rgba(167, 199, 218, 0.2)');
-  atm.addColorStop(1, 'rgba(167, 199, 218, 0)');
+  atm.addColorStop(0, `rgba(${PAL.atmo}, ${theme === 'light' ? 0.1 : 0.2})`);
+  atm.addColorStop(1, `rgba(${PAL.atmo}, 0)`);
   ctx.fillStyle = atm;
   ctx.beginPath();
   ctx.arc(cx, cy, R * 1.16, 0, TAU);
   ctx.fill();
 
   const body = ctx.createRadialGradient(cx - R * 0.38, cy - R * 0.44, R * 0.06, cx, cy, R * 1.02);
-  body.addColorStop(0, '#20507b');
-  body.addColorStop(0.5, '#143a5e');
-  body.addColorStop(1, '#0a1d31');
+  body.addColorStop(0, PAL.body[0]);
+  body.addColorStop(0.5, PAL.body[1]);
+  body.addColorStop(1, PAL.body[2]);
   ctx.fillStyle = body;
   ctx.beginPath();
   ctx.arc(cx, cy, R, 0, TAU);
@@ -512,23 +606,18 @@ function draw(now) {
 
   // Grid: dashed hidden lines on the far side, solid lines in front
   ctx.lineWidth = lw * 0.9;
-  strokeSegments(GRID, false, {
-    cx, cy, R,
-    hiddenDash: [2.5 * sf, 4.5 * sf],
-    hiddenColor: 'rgba(232, 239, 244, 0.1)',
-    color: (b) => `rgba(232, 239, 244, ${(0.1 + b * 0.075).toFixed(3)})`,
-  });
+  strokeSegments(GRID, { cx, cy, R, hiddenDash: [2.5 * sf, 4.5 * sf] });
 
   // Limb
   ctx.lineWidth = lw * 1.2;
-  ctx.strokeStyle = 'rgba(232, 239, 244, 0.5)';
+  ctx.strokeStyle = ink(PAL.limb);
   ctx.beginPath();
   ctx.arc(cx, cy, R, 0, TAU);
   ctx.stroke();
 
   // Spin axis as a center line (long-short dash)
   ctx.lineWidth = lw;
-  ctx.strokeStyle = 'rgba(232, 239, 244, 0.28)';
+  ctx.strokeStyle = ink(PAL.axis);
   ctx.setLineDash([16 * sf, 4 * sf, 3 * sf, 4 * sf]);
   const a0 = project(AXIS[0]), a1 = project(AXIS[1]);
   ctx.beginPath();
@@ -537,11 +626,11 @@ function draw(now) {
   ctx.stroke();
 
   // Front halves of the orbit and the ring
-  ctx.strokeStyle = 'rgba(231, 195, 94, 0.42)';
+  ctx.strokeStyle = `rgba(${PAL.orbit}, 0.45)`;
   ctx.setLineDash([14 * sf, 4 * sf, 3 * sf, 4 * sf]);
   strokeHalf(ORBIT, true, cx, cy, R);
   ctx.setLineDash([]);
-  ctx.strokeStyle = 'rgba(232, 239, 244, 0.55)';
+  ctx.strokeStyle = ink(PAL.ring);
   ctx.lineWidth = lw * 1.1;
   strokeHalf(RING, true, cx, cy, R);
 
@@ -557,7 +646,7 @@ function draw(now) {
     const t = TICKS[i];
     const qa = project(t.a), qb = project(t.b);
     const front = qa[2] >= 0;
-    ctx.strokeStyle = front ? `rgba(232, 239, 244, ${t.major ? 0.8 : 0.5})` : 'rgba(232, 239, 244, 0.14)';
+    ctx.strokeStyle = front ? ink(t.major ? PAL.tick[0] : PAL.tick[1]) : ink(PAL.ringBack);
     ctx.lineWidth = t.major ? lw * 1.3 : lw;
     ctx.beginPath();
     ctx.moveTo(cx + qa[0] * R, cy - qa[1] * R);
@@ -569,7 +658,7 @@ function draw(now) {
       const lx = cx + qb[0] * R, ly = cy - qb[1] * R;
       const dx = lx - cx, dy = ly - cy, d = Math.hypot(dx, dy) || 1;
       const off = numSize * 0.95;
-      ctx.fillStyle = `rgba(232, 239, 244, ${(0.35 + 0.55 * qa[2]).toFixed(3)})`;
+      ctx.fillStyle = ink(0.35 + 0.55 * qa[2]);
       ctx.fillText(t.label, lx + (dx / d) * off, ly + (dy / d) * off);
     }
   }
@@ -581,7 +670,7 @@ function draw(now) {
   if (intro >= 1) {
     const dirY = sP >= 0 ? 1 : -1;
     const tip = open ? frontY + dirY * 3 * sf : cy + dirY * R * 1.42;
-    ctx.fillStyle = '#e7c35e';
+    ctx.fillStyle = PAL.accent;
     ctx.beginPath();
     ctx.moveTo(cx, tip);
     ctx.lineTo(cx - 6 * sf - 1, tip + dirY * (10 * sf + 2));
@@ -590,9 +679,9 @@ function draw(now) {
     ctx.fill();
     const ry = clamp(tip + dirY * (10 * sf + 4 + readSize * 0.62), readSize, H - readSize);
     const plateW = readSize * 2.5, plateH = readSize * 1.2;
-    ctx.fillStyle = 'rgba(11, 31, 51, 0.86)';
+    ctx.fillStyle = PAL.plate;
     ctx.fillRect(cx - plateW / 2, ry - plateH / 2, plateW, plateH);
-    drawDigitsCentered(String(readingDeg()).padStart(3, '0') + '°', cx, ry + 1, readSize, '#e7c35e');
+    drawDigitsCentered(String(readingDeg()).padStart(3, '0') + '°', cx, ry + 1, readSize, PAL.accent);
   }
 
   // Desks: numbered balloons with leader lines, hidden ones dashed
@@ -607,18 +696,20 @@ function draw(now) {
 
   projected.forEach((item, order) => {
     const { d, q, sx, sy } = item;
+    const color = deskColor[d.id];
     const appear = introStart === null ? 1 : clamp((intro - 0.35 - order * 0.07) / 0.25, 0, 1);
     item.visible = false;
     if (appear <= 0) return;
     const selected = d.id === selectedId;
+    const isHome = d.id === prefs.home;
     const hot = selected || d.id === hoverId || d.id === previewId;
     ctx.globalAlpha = appear;
 
     if (q[2] < -0.04) {
       // Hidden desk: a dashed outline where it sits on the far side
       ctx.setLineDash([2 * sf, 3 * sf]);
-      ctx.strokeStyle = d.color;
-      ctx.globalAlpha = appear * (hot ? 0.9 : 0.5);
+      ctx.strokeStyle = color;
+      ctx.globalAlpha = appear * (hot ? 0.9 : 0.55);
       ctx.lineWidth = lw;
       ctx.beginPath();
       ctx.arc(sx, sy, Math.max(4, 5 * sf), 0, TAU);
@@ -638,13 +729,13 @@ function draw(now) {
     item.visible = true;
 
     // Surface point
-    ctx.fillStyle = d.color;
+    ctx.fillStyle = color;
     ctx.beginPath();
     ctx.arc(sx, sy, Math.max(2.5, 3.4 * sf), 0, TAU);
     ctx.fill();
 
     // Leader line
-    ctx.strokeStyle = hot ? d.color : 'rgba(232, 239, 244, 0.7)';
+    ctx.strokeStyle = hot ? color : ink(0.7);
     ctx.lineWidth = lw;
     ctx.beginPath();
     ctx.moveTo(sx + vx * 4 * sf, sy + vy * 4 * sf);
@@ -655,7 +746,7 @@ function draw(now) {
     if (selected && lockPulse && motionOK()) {
       const t = (now - lockPulse) / 650;
       if (t < 1) {
-        ctx.strokeStyle = d.color;
+        ctx.strokeStyle = color;
         ctx.globalAlpha = appear * (1 - t);
         ctx.lineWidth = lw * 1.5;
         ctx.beginPath();
@@ -665,10 +756,19 @@ function draw(now) {
       }
     }
 
+    // Home desk: a gold ring outside the balloon
+    if (isHome) {
+      ctx.strokeStyle = PAL.accent;
+      ctx.lineWidth = Math.max(1.5, 2 * sf);
+      ctx.beginPath();
+      ctx.arc(bx, by, balloonR + (hot ? 13 : 4.5) * sf, 0, TAU);
+      ctx.stroke();
+    }
+
     // Reticle ticks around a hot balloon
     if (hot) {
       const rr = balloonR + 6 * sf;
-      ctx.strokeStyle = d.color;
+      ctx.strokeStyle = color;
       ctx.lineWidth = lw * 1.3;
       ctx.beginPath();
       ctx.arc(bx, by, rr, 0, TAU);
@@ -683,12 +783,12 @@ function draw(now) {
     // Balloon
     ctx.beginPath();
     ctx.arc(bx, by, balloonR, 0, TAU);
-    ctx.fillStyle = selected ? d.color : '#0b1f33';
+    ctx.fillStyle = selected ? color : PAL.balloon;
     ctx.fill();
-    ctx.strokeStyle = d.color;
+    ctx.strokeStyle = color;
     ctx.lineWidth = Math.max(1.5, 2 * sf);
     ctx.stroke();
-    ctx.fillStyle = selected ? '#0b1f33' : '#e8eff4';
+    ctx.fillStyle = selected ? PAL.keyInkOn : PAL.keyInk;
     ctx.font = `800 ${keySize}px "Big Shoulders Display", "Arial Narrow", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -697,17 +797,18 @@ function draw(now) {
     // Name label beside the balloon
     if (labelsOn || hot) {
       ctx.font = `700 ${labelSize}px "Atkinson Hyperlegible", system-ui, sans-serif`;
-      const tw = ctx.measureText(d.name).width;
+      const name = isHome ? `${d.name} (home)` : d.name;
+      const tw = ctx.measureText(name).width;
       const pad = 5 * sf;
       const right = vx >= -0.15;
-      let lx = right ? bx + balloonR + 7 * sf : bx - balloonR - 7 * sf - tw;
+      const gap = (isHome ? 12 : 7) * sf;
+      let lx = right ? bx + balloonR + gap : bx - balloonR - gap - tw;
       lx = clamp(lx, 4, W - tw - 4);
-      const ly = by;
-      ctx.fillStyle = 'rgba(11, 31, 51, 0.82)';
-      ctx.fillRect(lx - pad, ly - labelSize * 0.75, tw + pad * 2, labelSize * 1.5);
-      ctx.fillStyle = hot ? '#ffffff' : '#d9e4ec';
+      ctx.fillStyle = PAL.plate;
+      ctx.fillRect(lx - pad, by - labelSize * 0.75, tw + pad * 2, labelSize * 1.5);
+      ctx.fillStyle = hot ? PAL.labelHot : PAL.labelInk;
       ctx.textAlign = 'left';
-      ctx.fillText(d.name, lx, ly + 1);
+      ctx.fillText(name, lx, by + 1);
     }
     ctx.globalAlpha = 1;
   });
@@ -726,14 +827,14 @@ function wake() {
 }
 
 function driftAllowed() {
-  return motionOK() && !selectedId && !spin.on && !drag && !pinch && !camGoal && !pirouette;
+  return motionOK() && !selectedId && !spin.on && !drag && !pinch && !camGoal && !pirouette && !decide;
 }
 
 function frame(now) {
   rafId = 0;
   const dt = lastNow ? Math.min(64, now - lastNow) : 16;
   lastNow = now;
-  if (document.hidden || !onScreen || !W) return;   // woken again by visibility or scroll
+  if (document.hidden || (!onScreen && !decide) || !W) return;   // woken again by visibility or scroll
 
   let moving = false;
   const turns = SP.turnsDone(spin);
@@ -742,8 +843,20 @@ function frame(now) {
 
   if (!drag && !pinch) {
     if (spin.on) {
-      camGoal = null; velYaw = 0; velPitch = 0; pirouette = null;
+      camGoal = null; velYaw = 0; velPitch = 0; pirouette = null; decide = null;
       yaw -= spin.dir * spun * TAU;
+      addSpun(spun);
+      moving = true;
+    } else if (decide) {
+      const t = clamp((now - decide.start) / decide.dur, 0, 1);
+      yaw = decide.from - decide.dist * (1 - Math.pow(1 - t, 4));   // a wheel slowing down
+      pitch = decide.pitchFrom + (decide.pitchTo - decide.pitchFrom) * easeInOut(t);
+      if (t >= 1) {
+        const pick = DESK_BY_ID.get(decide.id);
+        decide = null;
+        selectDesk(pick.id, { source: 'decide', glide: false });
+        toast(`The sphere picked ${pick.name}.`);
+      }
       moving = true;
     } else if (pirouette) {
       const t = clamp((now - pirouette.start) / pirouette.dur, 0, 1);
@@ -775,7 +888,7 @@ function frame(now) {
     }
   }
 
-  if (motionOK() && !shooting && now > nextShootingAt) {
+  if (motionOK() && PAL.stars && !shooting && now > nextShootingAt) {
     shooting = { start: now, x: W * (0.05 + Math.random() * 0.4), y: H * (0.04 + Math.random() * 0.18), dx: W * (0.25 + Math.random() * 0.2), dy: H * (0.1 + Math.random() * 0.12) };
     nextShootingAt = now + 90000 + Math.random() * 150000;
   }
@@ -791,10 +904,10 @@ function frame(now) {
     draw(now);
     dirty = false;
   }
-  if (animating) rafId = requestAnimationFrame(frame);
+  if (animating && !rafId) rafId = requestAnimationFrame(frame);
 }
 
-// ------------------------------------------------------------------ selection, lock card and parts list
+// ------------------------------------------------------------------ selection, lock card and the desk list
 function glideTo(d) {
   const goalYaw = d.lon * DEG;
   // shortest way around
@@ -803,6 +916,56 @@ function glideTo(d) {
   if (delta < -Math.PI) delta += TAU;
   camGoal = { yaw: yaw + delta, pitch: clamp(d.lat * DEG * 0.8, -0.9, 1.05) };
   velYaw = 0; velPitch = 0;
+}
+
+function deskLink(d) {
+  return `${location.origin}${location.pathname}#${d.id}`;
+}
+
+function copyLink(d) {
+  const url = deskLink(d);
+  const fail = () => toast(`Couldn’t copy. The link is ${url}`, 6000);
+  try {
+    navigator.clipboard.writeText(url).then(() => toast(`Link to ${d.name} copied.`), fail);
+  } catch (e) { fail(); }
+}
+
+function noteOpened(id) {
+  if (!DESK_BY_ID.has(id)) return;
+  prefs.opened[id] = Date.now();
+  save(PREFS_KEY, prefs);
+  renderOpened();   // a desk opened in a new tab shows "Opened just now" here right away
+  if (selectedId === id) renderLockCard();
+}
+
+function renderOpened() {
+  $$('[data-opened]').forEach((el) => {
+    const ts = prefs.opened[el.dataset.opened];
+    el.textContent = ts ? `Opened ${ago(ts)}` : '';
+    el.hidden = !ts;
+  });
+}
+
+function setHome(id) {
+  const d = DESK_BY_ID.get(id);
+  if (!d) return;
+  prefs.home = prefs.home === id ? null : id;
+  save(PREFS_KEY, prefs);
+  renderHome();
+  renderLockCard();
+  wake();
+  toast(prefs.home ? `${d.name} is your home desk. SPHERE opens on it here.` : 'Home desk cleared.');
+}
+
+function renderHome() {
+  const d = DESK_BY_ID.get(prefs.home) || DESK_BY_ID.get('tasks');
+  const a = $('#straight-to-tasks');
+  a.href = d.url;
+  a.textContent = `Go straight to ${d.goto}`;
+  $$('tr[data-desk]').forEach((tr) => {
+    const tag = $('.home-tag', tr);
+    if (tag) tag.hidden = tr.dataset.desk !== prefs.home;
+  });
 }
 
 function renderLockCard() {
@@ -821,7 +984,7 @@ function renderLockCard() {
     return;
   }
   card.classList.add('is-locked');
-  card.style.setProperty('--tc', d.color);
+  card.style.setProperty('--tc', `var(--t${d.key})`);
   const balloon = document.createElement('span');
   balloon.className = 'balloon';
   balloon.setAttribute('aria-hidden', 'true');
@@ -833,6 +996,13 @@ function renderLockCard() {
   const p = document.createElement('p');
   p.textContent = d.use;
   text.append(h, p);
+  const ts = prefs.opened[d.id];
+  if (ts) {
+    const when = document.createElement('p');
+    when.className = 'lock-when';
+    when.textContent = `Last opened ${ago(ts)}, from this browser.`;
+    text.append(when);
+  }
   const actions = document.createElement('div');
   actions.className = 'lock-actions';
   const open = document.createElement('a');
@@ -847,12 +1017,26 @@ function renderLockCard() {
     sub.textContent = d.sub.label;
     actions.append(sub);
   }
+  const small = document.createElement('div');
+  small.className = 'lock-small';
+  const home = document.createElement('button');
+  home.type = 'button';
+  home.className = 'btn btn-text';
+  home.setAttribute('aria-pressed', String(prefs.home === d.id));
+  home.textContent = prefs.home === d.id ? 'Home desk' : 'Make home desk';
+  home.addEventListener('click', () => setHome(d.id));
+  const copy = document.createElement('button');
+  copy.type = 'button';
+  copy.className = 'btn btn-text';
+  copy.textContent = 'Copy link';
+  copy.addEventListener('click', () => copyLink(d));
   const clear = document.createElement('button');
   clear.type = 'button';
   clear.className = 'btn btn-text';
   clear.textContent = 'Clear';
   clear.addEventListener('click', () => { selectDesk(null); canvas.focus({ preventScroll: true }); });
-  actions.append(clear);
+  small.append(home, copy, clear);
+  actions.append(small);
   card.append(balloon, text, actions);
 }
 
@@ -860,13 +1044,21 @@ function renderRows() {
   $$('tr[data-desk]').forEach((tr) => tr.classList.toggle('is-active', tr.dataset.desk === selectedId));
 }
 
+function setHash(id) {
+  try {
+    history.replaceState(null, '', id ? `#${id}` : location.pathname + location.search);
+  } catch (e) { /* sandboxed frame */ }
+}
+
 function selectDesk(id, opts = {}) {
   const d = DESK_BY_ID.get(id) || null;
+  const keepsHash = opts.source === 'hash' || opts.source === 'return' || opts.source === 'api';
   if (!d) {
     selectedId = null;
     camGoal = null;
     renderLockCard();
     renderRows();
+    if (!keepsHash && DESK_BY_ID.has(location.hash.slice(1))) setHash(null);
     if (opts.source !== 'quiet') announce('No desk picked.');
     wake();
     return null;
@@ -877,6 +1069,7 @@ function selectDesk(id, opts = {}) {
   if (changed) lockPulse = performance.now();
   renderLockCard();
   renderRows();
+  if (!keepsHash) setHash(d.id);
   if (opts.announce !== false) announce(`${d.name} picked. ${d.use} Press Enter on the sphere, or use Open ${d.name}, to go there.`);
   prefs.last = d.id;
   if (!prefs.seen.includes(d.id)) prefs.seen.push(d.id);
@@ -890,6 +1083,7 @@ function selectDesk(id, opts = {}) {
 }
 
 function recenter() {
+  decide = null;
   selectDesk(null, { source: 'quiet' });
   let delta = (HOME.yaw - yaw) % TAU;
   if (delta > Math.PI) delta -= TAU;
@@ -900,10 +1094,37 @@ function recenter() {
 }
 
 function openDesk(d) {
-  if (d) window.location.assign(d.url);
+  if (!d) return;
+  noteOpened(d.id);
+  window.location.assign(d.url);
 }
 
-// Parts list rows light up their marker on the sphere
+// Let the sphere decide: a fast spin that slows down and lands on a random desk
+function letSphereDecide() {
+  if (spin.on) setSpin({ on: false });
+  const pool = DESKS.filter((d) => d.id !== selectedId);
+  const pick = pool[Math.floor(Math.random() * pool.length)];
+  if (!motionOK() || !W) {
+    selectDesk(pick.id, { source: 'decide' });
+    toast(`The sphere picked ${pick.name}.`);
+    return;
+  }
+  selectDesk(null, { source: 'quiet' });
+  // Bring the sphere into view so you can watch it choose
+  const r = canvas.getBoundingClientRect();
+  if (r.bottom < 0 || r.top > window.innerHeight) $('#dial').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  const target = pick.lon * DEG;
+  const rest = (((yaw - target) % TAU) + TAU) % TAU;
+  decide = {
+    start: performance.now(), from: yaw, dist: 3 * TAU + rest, dur: 2800, id: pick.id,
+    pitchFrom: pitch, pitchTo: clamp(pick.lat * DEG * 0.8, -0.9, 1.05),
+  };
+  camGoal = null; pirouette = null; velYaw = 0; velPitch = 0;
+  announce('The sphere is deciding.');
+  wake();
+}
+
+// Desk list rows light up their marker on the sphere
 $$('tr[data-desk]').forEach((tr) => {
   const id = tr.dataset.desk;
   const on = () => { previewId = id; wake(); };
@@ -913,6 +1134,16 @@ $$('tr[data-desk]').forEach((tr) => {
   tr.addEventListener('focusin', on);
   tr.addEventListener('focusout', off);
 });
+
+// Remember when each desk was last opened from this page (this browser only)
+function onLinkUse(e) {
+  const a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+  if (!a) return;
+  const id = URL_TO_DESK.get(trimSlash(a.href));
+  if (id) noteOpened(id);
+}
+document.addEventListener('click', onLinkUse, true);
+document.addEventListener('auxclick', onLinkUse, true);
 
 // ------------------------------------------------------------------ pointer, touch and keyboard on the sphere
 function canvasPoint(e) {
@@ -939,6 +1170,7 @@ canvas.addEventListener('pointerdown', (e) => {
   canvas.setPointerCapture(e.pointerId);
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   pirouette = null;
+  decide = null;
   if (pointers.size === 2) {
     const [a, b] = [...pointers.values()];
     pinch = { d0: Math.hypot(a.x - b.x, a.y - b.y) || 1, z0: zoom };
@@ -1052,23 +1284,49 @@ $('#cam-labels').addEventListener('click', () => {
 });
 $('#cam-labels').setAttribute('aria-pressed', String(showLabels));
 
-// ------------------------------------------------------------------ finder (Quick Jump)
+// ------------------------------------------------------------------ dialogs: finder, shortcuts, what's new
+function wireDialog(dlg) {
+  let opener = null;
+  dlg.addEventListener('close', () => {
+    if (opener && document.contains(opener) && typeof opener.focus === 'function') opener.focus({ preventScroll: true });
+    opener = null;
+  });
+  dlg.addEventListener('click', (e) => {
+    if (e.target !== dlg) return;
+    const r = dlg.getBoundingClientRect();
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) dlg.close();
+  });
+  return () => {
+    if (dlg.open) return;
+    $$('dialog[open]').forEach((d) => d.close());
+    opener = document.activeElement;
+    dlg.showModal();
+  };
+}
+
 const finder = $('#finder');
+const whatsnew = $('#whatsnew');
+const keysheet = $('#keysheet');
+const showFinder = wireDialog(finder);
+const openWhatsNew = wireDialog(whatsnew);
+const openKeys = wireDialog(keysheet);
 const cmdInput = $('#cmd-input');
 const cmdList = $('#cmd-list');
 let cmdIndex = 0;
 let matches = [];
-let finderOpener = null;
 
 function commands() {
   return [
-    ...DESKS.map((d) => ({ id: `open-${d.id}`, title: `Open ${d.name}`, hint: `Key ${d.key}`, color: d.color, keys: `${d.name} ${d.id} ${d.use} desk`, run: () => openDesk(d) })),
-    { id: 'open-rooms', title: 'Open Job Rooms', hint: 'Workbench', keys: 'job rooms mara jules ren redhawk crew shop', run: () => window.location.assign(JOB_ROOMS) },
+    ...DESKS.map((d) => ({ id: `open-${d.id}`, title: `Open ${d.name}`, hint: `Key ${d.key}`, tone: d.key, keys: `${d.name} ${d.id} ${d.use} desk`, run: () => openDesk(d) })),
+    { id: 'open-rooms', title: 'Open Job Rooms', hint: 'Workbench', keys: 'job rooms mara jules ren redhawk crew shop', run: () => { noteOpened('workbench'); window.location.assign(JOB_ROOMS); } },
+    { id: 'decide', title: 'Let the sphere decide', hint: 'Random desk', keys: 'decide random pick choose wheel roulette surprise', run: letSphereDecide },
     { id: 'spin-start', title: spin.on ? 'Restart the spin' : 'Start spinning', hint: `${spin.rpm} turns a minute`, keys: 'spin start rotate go turn', run: () => setSpin({ on: true, restart: true }) },
     { id: 'spin-30', title: 'Spin 30 turns', hint: '30 turns a minute', keys: 'spin 30 turns x30 thirty calibrate', run: () => setSpin({ on: true, restart: true, rpm: 30, target: 30 }) },
     { id: 'spin-stop', title: 'Stop spinning', hint: 'Spin drive', keys: 'stop halt pause spin', run: () => setSpin({ on: false }) },
+    { id: 'theme', title: theme === 'light' ? 'Turn Daylight Ops off' : 'Turn Daylight Ops on', hint: 'T', keys: 'daylight light dark theme day night whiteprint', run: toggleTheme },
     { id: 'calm', title: calm ? 'Turn calm mode off' : 'Turn calm mode on', hint: 'Fewer effects', keys: 'calm motion quiet effects animation', run: toggleCalm },
     { id: 'recenter', title: 'Recenter the sphere', hint: 'R', keys: 'recenter reset home view center', run: recenter },
+    { id: 'keys', title: 'Show keyboard shortcuts', hint: '?', keys: 'keys keyboard shortcuts help hotkeys', run: openKeys },
     { id: 'spider', title: 'Check for Spider again', hint: 'Spider link', keys: 'spider extension bridge link check sync', run: probeSpiderBridge },
     { id: 'whatsnew', title: 'See what’s new', hint: `Rev ${REVISION}`, keys: 'whats new changelog revision changes', run: openWhatsNew },
   ];
@@ -1097,7 +1355,7 @@ function renderMatches() {
     li.setAttribute('aria-selected', String(i === cmdIndex));
     const dot = document.createElement('span');
     dot.className = 'cmd-dot';
-    if (c.color) dot.style.setProperty('--tc', c.color);
+    if (c.tone) dot.style.setProperty('--tc', `var(--t${c.tone})`);
     const title = document.createElement('span');
     title.className = 'cmd-title';
     title.textContent = c.title;
@@ -1131,23 +1389,13 @@ function runCommand(c) {
 
 function openFinder() {
   if (finder.open) return;
-  finderOpener = document.activeElement;
   cmdInput.value = '';
   cmdIndex = 0;
   renderMatches();
-  finder.showModal();
+  showFinder();
   cmdInput.focus();
 }
 
-finder.addEventListener('close', () => {
-  if (finderOpener && document.contains(finderOpener) && typeof finderOpener.focus === 'function') finderOpener.focus({ preventScroll: true });
-  finderOpener = null;
-});
-finder.addEventListener('click', (e) => {
-  if (e.target !== finder) return;
-  const r = finder.getBoundingClientRect();
-  if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) finder.close();
-});
 $('#finder-close').addEventListener('click', () => finder.close());
 cmdInput.addEventListener('input', () => { cmdIndex = 0; renderMatches(); });
 cmdInput.addEventListener('keydown', (e) => {
@@ -1157,32 +1405,26 @@ cmdInput.addEventListener('keydown', (e) => {
 });
 $('#find-open').addEventListener('click', openFinder);
 $$('[data-open-finder]').forEach((b) => b.addEventListener('click', openFinder));
-
-// ------------------------------------------------------------------ what's new
-const whatsnew = $('#whatsnew');
-let whatsnewOpener = null;
-function openWhatsNew() {
-  whatsnewOpener = document.activeElement;
-  whatsnew.showModal();
-}
-whatsnew.addEventListener('close', () => {
-  if (whatsnewOpener && document.contains(whatsnewOpener)) whatsnewOpener.focus({ preventScroll: true });
-});
-whatsnew.addEventListener('click', (e) => {
-  if (e.target !== whatsnew) return;
-  const r = whatsnew.getBoundingClientRect();
-  if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) whatsnew.close();
-});
 $('#whatsnew-open').addEventListener('click', openWhatsNew);
+$('#keys-open').addEventListener('click', openKeys);
 
-// ------------------------------------------------------------------ global keys
+// ------------------------------------------------------------------ easter eggs and global keys
 const egg = { buf: '', at: 0 };
+function spiderDrop() {
+  const el = $('#spider-egg');
+  if (!el || el.classList.contains('drop')) return;
+  el.classList.add('drop');
+  setTimeout(() => el.classList.remove('drop'), 3600);
+}
 function trackEgg(ch) {
   const now = performance.now();
   if (now - egg.at > 1500) egg.buf = '';
   egg.at = now;
-  egg.buf = (egg.buf + ch).slice(-4);
-  if (egg.buf === 'spin' && !spin.on && motionOK()) {
+  egg.buf = (egg.buf + ch).slice(-8);
+  if (!motionOK()) return;
+  if (egg.buf.endsWith('spider')) { egg.buf = ''; spiderDrop(); }
+  else if (egg.buf.endsWith('spin') && !spin.on) {
+    egg.buf = '';
     pirouette = { start: performance.now(), from: yaw, dur: 1500 };
     camGoal = null;
     wake();
@@ -1192,21 +1434,23 @@ function trackEgg(ch) {
 window.addEventListener('keydown', (e) => {
   if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'k') {
     e.preventDefault();
-    if (finder.open) finder.close(); else if (!whatsnew.open) openFinder();
+    if (finder.open) finder.close(); else openFinder();
     return;
   }
-  if (finder.open || whatsnew.open || e.defaultPrevented) return;
+  if ($('dialog[open]') || e.defaultPrevented) return;
   const t = e.target;
   const tag = (t && t.tagName) || '';
   const inField = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (t && t.isContentEditable);
   if (inField || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key.length === 1) trackEgg(e.key.toLowerCase());
   const onControl = tag === 'BUTTON' || tag === 'A' || tag === 'SUMMARY';
+  if (e.key === '?') { e.preventDefault(); openKeys(); return; }
   if (e.key === '/') { e.preventDefault(); openFinder(); return; }
   if (/^[1-6]$/.test(e.key)) { selectDesk(DESKS[Number(e.key) - 1].id, { source: 'key' }); return; }
   if (e.key === ' ' && !onControl) { e.preventDefault(); toggleSpin(); return; }
   if (e.key === 'r' || e.key === 'R' || e.key === '0') { recenter(); return; }
-  if (e.key === 'Escape' && selectedId) { selectDesk(null); return; }
-  if (e.key.length === 1) trackEgg(e.key.toLowerCase());
+  if (e.key === 't' || e.key === 'T') { toggleTheme(); return; }
+  if (e.key === 'Escape' && selectedId) { selectDesk(null); }
 });
 
 // ------------------------------------------------------------------ hash links: #tasks picks a desk, #faq-... opens an answer
@@ -1225,8 +1469,9 @@ window.addEventListener('hashchange', applyHash);
 function greeting(now = new Date()) {
   const h = now.getHours(), day = now.getDay();
   if (day === 5 && h >= 12) return 'Systems nominal. Weekend within reach.';
+  if (day === 1 && h >= 5 && h < 12) return 'Monday. Easy re-entry.';
+  if (h >= 22 || h < 5) return 'Working late.';
   if (prefs.visits > 1) return 'Welcome back.';
-  if (h < 5) return 'Working late.';
   if (h < 12) return 'Good morning.';
   if (h < 18) return 'Good afternoon.';
   return 'Good evening.';
@@ -1271,13 +1516,20 @@ window.sphereSite = {
 // ------------------------------------------------------------------ boot
 if ('ResizeObserver' in window) new ResizeObserver(resize).observe(canvas);
 window.addEventListener('resize', resize);
+applyTheme(storedTheme() || (lightQuery.matches ? 'light' : 'dark'), false);
 resize();
 renderSpin(true);
+renderStats();
+renderHome();
+renderOpened();
 renderLockCard();
 probeSpiderBridge();
-if (!applyHash() && prefs.last && DESK_BY_ID.has(prefs.last) && prefs.visits > 1) {
-  selectDesk(prefs.last, { source: 'return', announce: false });
-  lockPulse = null;
+if (!applyHash()) {
+  const start = prefs.home || (prefs.visits > 1 ? prefs.last : null);
+  if (start && DESK_BY_ID.has(start)) {
+    selectDesk(start, { source: 'return', announce: false });
+    lockPulse = null;
+  }
 }
 if (motionOK()) introStart = performance.now();
 if (document.fonts && document.fonts.ready) {
@@ -1285,6 +1537,7 @@ if (document.fonts && document.fonts.ready) {
 }
 reducedMotion.addEventListener?.('change', wake);
 coarsePointer.addEventListener?.('change', renderLockCard);   // e.g. a laptop that is also a tablet
+setInterval(() => { renderOpened(); if (selectedId && prefs.opened[selectedId]) renderLockCard(); }, 60000);
 wake();
 
 console.info(

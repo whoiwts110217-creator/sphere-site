@@ -4,7 +4,7 @@ Public front door for **Caveman Focus**, deployed by GitHub Pages from `main` at
 
 All private data and AI work stays inside authenticated **Caveman Focus Cloud HQ** (`https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site`). This page holds no secrets, loads nothing from other sites and has no trackers.
 
-**Current revision: D (3 Dec 2026).** A rebuild of the page, with the Spider contract below kept exactly.
+**Current revision: E (3 Dec 2026).** Rev D rebuilt the page. Rev E adds Daylight Ops, a home desk, last-opened times, Copy link, a shortcut sheet, Let the sphere decide, spin stats, and an automatic check on every change. The Spider contract below is unchanged.
 
 ## The idea
 
@@ -15,7 +15,20 @@ The page is drawn like a shop drawing of an orbit:
 - **Temper colors** (the colors steel turns as it heats: pale straw, straw, bronze, purple, blue, gray) mark the desks in key order.
 - **The footer is a title block**: drawing name, owner, revision, material, scale and shortcuts. **Revisions** go by letter, like drawing revisions (see *What's new* on the page).
 
+- **Daylight Ops** is the same drawing as a whiteprint: blue ink on white paper. It follows the device's light or dark setting until someone picks one (button or `T`).
+
 Type is Big Shoulders Display (headlines and readouts) and Atkinson Hyperlegible (everything else), both served from `fonts/` under the SIL Open Font License.
+
+## What this browser remembers
+
+Everything below stays in `localStorage` on the visitor's device. Nothing is sent anywhere.
+
+| Key | What |
+|---|---|
+| `sphereSpin` | The shared spin record (also synced with Spider) |
+| `sphereCalmMode` | Calm mode on or off |
+| `sphereTheme` | `light` or `dark`, once chosen. Unset means the page follows the device |
+| `sphereFrontDoor` | Visit count, last and home desk, desks visited, label toggle, when each desk was last opened, and today's spin count |
 
 ## Files
 
@@ -32,6 +45,7 @@ Type is Big Shoulders Display (headlines and readouts) and Atkinson Hyperlegible
 | `robots.txt`, `sitemap.xml` | For search engines |
 | `CNAME`, `.nojekyll` | GitHub Pages domain and plain static serving |
 | `tests/smoke_test.py` | Headless check of the page and the Spider handshake |
+| `.github/workflows/smoke.yml` | Runs the smoke test on every pull request and push to `main`, and checks `spin.js` against Spider's copy |
 
 ## Contract with Spider (do not break)
 
@@ -47,7 +61,7 @@ window.sphereSite.stopSpin();
 window.sphereSite.spinState();                     // { on, rpm, dir, target, base, since, at, by, turns, text, linked, yaw }
 window.sphereSite.focusBeacon('workbench');        // tasks, notes, links, images, workbench, hq
 window.sphereSite.beacons();
-window.sphereSite.revision;                        // 'D'
+window.sphereSite.revision;                        // 'E'
 ```
 
 Desk ids and every Cloud HQ link are unchanged from Rev C. `#tasks`, `#notes`, `#links`, `#images` (or `#photos`), `#workbench` and `#hq` in the address pick that desk on load.
@@ -64,10 +78,15 @@ Modules need an `http://` address; opening the file directly won't work.
 
 ```sh
 pip install playwright && python3 -m playwright install chromium
-python3 tests/smoke_test.py      # serves this folder, loads it at 5 sizes, checks the Spider handshake
+python3 tests/smoke_test.py      # serves this folder, loads it at 5 sizes in both themes, checks the Spider handshake
 ```
 
-It fails on console errors, missing files, sideways scrolling, a missing or extra `h1`, or a broken handshake.
+It fails on console errors, missing files, sideways scrolling, a missing or extra `h1`, a broken handshake, or a broken feature (theme, home desk, shortcuts, last opened, Let the sphere decide). GitHub Actions runs it on every pull request (see `.github/workflows/smoke.yml`), and the screenshots are kept as a build artifact.
+
+**Lighthouse baseline** (3 Dec 2026, Rev E, local run). Scores are performance / accessibility / best practices / SEO:
+
+- Phone: 98 / 100 / 100 / 100
+- Desktop: 100 / 100 / 100 / 100
 
 ## Ship and roll back
 

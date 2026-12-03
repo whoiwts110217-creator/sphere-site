@@ -61,7 +61,7 @@ VIEWS = [
 with sync_playwright() as p:
     browser = p.chromium.launch(**({"executable_path": os.environ["CHROME"]} if os.environ.get("CHROME") else {}))
     for name, opts in VIEWS:
-        ctx = browser.new_context(**opts, reduced_motion="no-preference")
+        ctx = browser.new_context(**opts, reduced_motion="no-preference", color_scheme="dark")
         page = ctx.new_page()
         errs = []
         page.on("console", lambda m, errs=errs: errs.append(f"console.{m.type}: {m.text}") if m.type in ("error", "warning") else None)
@@ -82,7 +82,7 @@ with sync_playwright() as p:
         ctx.close()
 
     # Interaction checks on desktop, with a fake Spider present
-    ctx = browser.new_context(viewport={"width": 1440, "height": 900})
+    ctx = browser.new_context(viewport={"width": 1440, "height": 900}, color_scheme="dark")
     ctx.add_init_script(FAKE_SPIDER)
     page = ctx.new_page()
     errs = []
@@ -154,7 +154,64 @@ with sync_playwright() as p:
     page.wait_for_timeout(1400)
     check("hash: #workbench picks Workbench", "Workbench" in page.inner_text("#lock-card"))
     check("no page errors in interaction run", not errs, "; ".join(errs[:3]))
+
+    # Rev E: Daylight Ops, home desk, shortcut sheet, last opened, let the sphere decide
+    page.goto(BASE, wait_until="networkidle")
+    page.wait_for_timeout(600)
+    start_theme = page.get_attribute("html", "data-theme")
+    page.mouse.click(5, 300)
+    page.keyboard.press("t")
+    page.wait_for_timeout(200)
+    flipped = page.get_attribute("html", "data-theme")
+    check("theme: T flips Daylight Ops", flipped != start_theme and flipped in ("light", "dark"), f"{start_theme} -> {flipped}")
+    check("theme: choice is remembered", page.evaluate("localStorage.getItem('sphereTheme')") == flipped)
+    page.keyboard.press("t")
+    page.keyboard.press("2")
+    page.wait_for_timeout(900)
+    page.click("#lock-card button:has-text('Make home desk')")
+    page.wait_for_timeout(200)
+    page.goto(BASE, wait_until="networkidle")
+    page.wait_for_timeout(1200)
+    check("home: SPHERE opens on the home desk", "Notes" in page.inner_text("#lock-card"), page.inner_text("#lock-card")[:60])
+    check("home: hero link goes to the home desk", page.inner_text("#straight-to-tasks").strip() == "Go straight to Notes", page.inner_text("#straight-to-tasks"))
+    check("home: desk list marks it", page.evaluate("!document.querySelector('tr[data-desk=notes] .home-tag').hidden"))
+    page.keyboard.press("?")
+    page.wait_for_timeout(150)
+    check("shortcuts: ? opens the sheet", page.evaluate("document.getElementById('keysheet').open"))
+    page.screenshot(path=str(OUT / "desktop-keysheet.png"))
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(150)
+    check("shortcuts: Escape closes it", not page.evaluate("document.getElementById('keysheet').open"))
+    page.evaluate("""document.addEventListener('click', (e) => { const a = e.target.closest('a'); if (a && a.href.includes('chatgpt.site')) e.preventDefault(); })""")
+    page.click("tr[data-desk=tasks] .desk-link")
+    page.wait_for_timeout(150)
+    check("last opened: shows on the desk row", "Opened just now" in page.inner_text("tr[data-desk=tasks]"), page.inner_text("tr[data-desk=tasks]")[:80])
+    page.click("#decide")
+    try:
+        page.wait_for_function("document.getElementById('lock-card').classList.contains('is-locked')", timeout=9000)
+    except Exception:
+        pass
+    lock = page.inner_text("#lock-card")
+    check("decide: the sphere lands on a desk", page.evaluate("document.getElementById('lock-card').classList.contains('is-locked')") and "Open" in lock, lock[:60])
+    page.screenshot(path=str(OUT / "desktop-decided.png"))
+    check("api: revision is E", page.evaluate("window.sphereSite.revision") == "E")
     ctx.close()
+
+    # Daylight Ops follows a light system setting when nothing is chosen
+    for name, opts in (("desktop-light", dict(viewport={"width": 1440, "height": 900})), ("phone-light", dict(viewport={"width": 390, "height": 844}, device_scale_factor=3, has_touch=True, is_mobile=True))):
+        ctx = browser.new_context(**opts, color_scheme="light")
+        page = ctx.new_page()
+        errs = []
+        page.on("pageerror", lambda e, errs=errs: errs.append(str(e)))
+        page.goto(BASE, wait_until="networkidle")
+        page.wait_for_timeout(1500)
+        check(f"{name}: light system setting starts Daylight Ops", page.get_attribute("html", "data-theme") == "light")
+        overflow = page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
+        check(f"{name}: no horizontal overflow", overflow <= 0, f"{overflow}px")
+        check(f"{name}: no page errors", not errs, "; ".join(errs[:3]))
+        page.screenshot(path=str(OUT / f"{name}-top.png"))
+        page.screenshot(path=str(OUT / f"{name}-full.png"), full_page=True)
+        ctx.close()
 
     # Reduced motion: calm mode on by default, no intro sweep
     ctx = browser.new_context(viewport={"width": 1280, "height": 800}, reduced_motion="reduce")
