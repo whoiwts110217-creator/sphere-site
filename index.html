@@ -10,6 +10,7 @@
 <link rel="canonical" href="https://cavemanfocus.si/">
 <meta name="theme-color" content="#0b1f33">
 <meta name="color-scheme" content="dark light">
+<meta name="apple-mobile-web-app-title" content="SPHERE">
 <script>
   /* Pick night or Daylight Ops before the first paint, so the page never flashes the wrong one. */
   (function () {
@@ -17,6 +18,8 @@
     try { t = localStorage.getItem('sphereTheme'); } catch (e) {}
     if (t !== 'light' && t !== 'dark') t = window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
     document.documentElement.setAttribute('data-theme', t);
+    var m = document.querySelector('meta[name="theme-color"]');
+    if (m) m.setAttribute('content', t === 'light' ? '#f4f7fb' : '#0b1f33');
   })();
 </script>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -31,11 +34,12 @@
 <meta property="og:image" content="https://cavemanfocus.si/og-image.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="A blue engineering-drawing style sphere with six numbered desk markers, ringed by a degree scale, next to the words Your work in orbit.">
+<meta property="og:image:alt" content="The SPHERE watch: an analog dial at ten past ten with a blueprint sphere at its center and a digital display, next to the words Your work in orbit.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="SPHERE: your work in orbit">
 <meta name="twitter:description" content="The front door to Caveman Focus. Turn the sphere, pick a desk, and sign in to get to work.">
 <meta name="twitter:image" content="https://cavemanfocus.si/og-image.png">
+<meta name="twitter:image:alt" content="The SPHERE watch: an analog dial at ten past ten with a blueprint sphere at its center and a digital display, next to the words Your work in orbit.">
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -47,9 +51,9 @@
 </script>
 <link rel="preload" href="fonts/big-shoulders-display.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/atkinson-hyperlegible-400.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="modulepreload" href="site.js">
-<link rel="modulepreload" href="spin.js">
-<link rel="stylesheet" href="site.css">
+<link rel="modulepreload" href="site.js?v=44015ea1cb">
+<link rel="modulepreload" href="spin.js?v=115da1498d">
+<link rel="stylesheet" href="site.css?v=fc6740b54b">
 </head>
 <body>
 <!--
@@ -73,6 +77,10 @@
       <span class="mark-by">by Caveman Focus</span>
     </a>
     <nav class="masthead-actions" aria-label="Site">
+      <button type="button" class="btn btn-quiet mast-watch" id="mast-watch" hidden>
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="13.5" r="7"/><path d="M12 13.5V10M10 3h4M12 3v3.5"/></svg>
+        <span id="mast-watch-text"></span>
+      </button>
       <button type="button" class="btn btn-quiet btn-icon-text" id="find-open" aria-label="Find a desk" aria-haspopup="dialog" aria-controls="finder">
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
         <span class="btn-label">Find a desk</span>
@@ -116,26 +124,87 @@
           aria-describedby="dial-caption">
           Six desks: Tasks, Notes, Links, Photos, Workbench and the full workspace. Every one is listed in the parts list below.
         </canvas>
-        <div class="dial-tools" role="group" aria-label="Sphere view">
-          <button type="button" class="tool" id="cam-zoom-in" aria-label="Zoom in" data-tip="Zoom in">
-            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"/></svg>
-          </button>
-          <button type="button" class="tool" id="cam-zoom-out" aria-label="Zoom out" data-tip="Zoom out">
-            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h14"/></svg>
-          </button>
-          <button type="button" class="tool" id="cam-reset" aria-label="Recenter the sphere" data-tip="Recenter (R)">
-            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="7"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>
-          </button>
-          <button type="button" class="tool" id="cam-labels" aria-pressed="true" aria-label="Desk names on the sphere" data-tip="Desk names">
-            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h10M4 12h16M4 17h7"/></svg>
-          </button>
+        <div class="watch" id="watch" data-mode="time" role="group" aria-label="Watch">
+          <button type="button" class="pusher pusher-tl" id="watch-mode"></button>
+          <button type="button" class="pusher pusher-tr" id="watch-primary" hidden></button>
+          <button type="button" class="pusher pusher-bl" id="watch-secondary" hidden></button>
+          <button type="button" class="pusher pusher-br" id="watch-adjust" hidden></button>
         </div>
+        <p id="watch-readout" class="sr-only"></p>
       </div>
+      <div class="dial-tools" role="group" aria-label="Sphere view">
+        <button type="button" class="tool" id="cam-zoom-in" aria-label="Zoom in" data-tip="Zoom in">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"/></svg>
+        </button>
+        <button type="button" class="tool" id="cam-zoom-out" aria-label="Zoom out" data-tip="Zoom out">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h14"/></svg>
+        </button>
+        <button type="button" class="tool" id="cam-reset" aria-label="Recenter the sphere" data-tip="Recenter (R)">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="7"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>
+        </button>
+        <button type="button" class="tool" id="cam-labels" aria-pressed="true" aria-label="Desk names on the sphere" data-tip="Desk names">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h10M4 12h16M4 17h7"/></svg>
+        </button>
+      </div>
+      <section class="watch-panel" id="watch-panel" aria-labelledby="watch-panel-title">
+        <h2 class="sr-only" id="watch-panel-title">Watch</h2>
+        <div class="wp-part" id="wp-laps" hidden>
+          <div class="wp-head">
+            <h3 class="wp-title">Laps</h3>
+            <button type="button" class="btn btn-text" id="laps-copy" hidden>Copy laps</button>
+          </div>
+          <p class="wp-empty" id="laps-empty">Laps show up here. Press the flag while the stopwatch runs.</p>
+          <div class="laps-wrap" id="laps-wrap" role="region" aria-label="Laps" tabindex="0" hidden>
+            <table class="laps" id="laps">
+              <caption class="sr-only">Laps, newest first</caption>
+              <thead><tr><th scope="col">Lap</th><th scope="col">Lap time</th><th scope="col">Total</th></tr></thead>
+              <tbody id="laps-body"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="wp-part" id="wp-timer" hidden>
+          <form class="timer-set" id="timer-set" novalidate>
+            <label class="ts-field"><span>Minutes</span><input id="timer-min" name="min" type="number" inputmode="numeric" min="0" max="1440" step="1" autocomplete="off"></label>
+            <label class="ts-field"><span>Seconds</span><input id="timer-sec" name="sec" type="number" inputmode="numeric" min="0" max="59" step="1" autocomplete="off"></label>
+            <button class="btn btn-quiet" type="submit" id="timer-start">Start timer</button>
+          </form>
+          <p class="timer-ends" id="timer-ends" hidden></p>
+          <div class="timer-run" id="timer-run" hidden>
+            <button type="button" class="btn btn-quiet" id="timer-plus">Add 1 minute</button>
+            <button type="button" class="btn btn-primary" id="timer-break" hidden>Take a 5-minute break</button>
+          </div>
+          <div class="timer-quick" id="timer-quick" role="group" aria-label="Quick timers">
+            <button type="button" class="chip chip-small" id="timer-focus" data-quick-ms="1500000" data-quick-label="Focus">Focus 25</button>
+          </div>
+          <p class="focus-count" id="focus-count" hidden></p>
+          <ul class="extra-list" id="extra-list" aria-label="More timers" hidden></ul>
+          <details class="extra-add" id="extra-add">
+            <summary>Another timer</summary>
+            <form class="timer-set" id="extra-form" novalidate>
+              <label class="ts-field ts-name"><span>Name</span><input id="extra-name" type="text" maxlength="24" autocomplete="off" placeholder="Primer"></label>
+              <label class="ts-field"><span>Minutes</span><input id="extra-min" type="number" inputmode="numeric" min="1" max="1440" step="1" autocomplete="off" value="10"></label>
+              <button class="btn btn-quiet" type="submit" id="extra-start">Start</button>
+            </form>
+          </details>
+        </div>
+        <div class="wp-settings" role="group" aria-label="Watch settings">
+          <button type="button" class="btn btn-text toggle" id="watch-sound" aria-pressed="true">Sound</button>
+          <button type="button" class="btn btn-text toggle" id="watch-24h" aria-pressed="false">24-hour clock</button>
+          <button type="button" class="btn btn-text toggle" id="watch-notify" aria-pressed="false" hidden>Alert in other tabs</button>
+          <button type="button" class="btn btn-text toggle" id="watch-awake" aria-pressed="false" hidden>Keep screen on</button>
+        </div>
+      </section>
+      <p class="net-note" id="net-note" role="status" hidden>You’re offline. The watch keeps working; desks open once you’re back online.</p>
+      <aside class="home-tip" id="home-tip" aria-label="Tip" hidden>
+        <p>Wear it as a watch: tap <strong>Share</strong>, then <strong>Add to Home Screen</strong>. SPHERE then opens full screen.</p>
+        <button type="button" class="btn btn-text" id="home-tip-close">Got it</button>
+      </aside>
       <div class="lock-card" id="lock-card"></div>
       <figcaption id="dial-caption" class="dial-hint">
         <span class="hint-pointer">Drag to turn the sphere. Click a numbered marker to pick a desk, double-click to open it.</span>
         <span class="hint-touch">Swipe sideways to turn the sphere. Tap a numbered marker to pick a desk.</span>
         <span class="hint-keys">Keys <kbd>1</kbd>–<kbd>6</kbd> pick a desk.</span>
+        <span class="hint-watch">The corner buttons run the stopwatch and timer.</span>
       </figcaption>
       <p id="globe-sr" class="sr-only" aria-live="polite"></p>
     </figure>
@@ -271,6 +340,7 @@
       </div>
       <p id="bridge-summary" class="bridge-summary">Looking for the Spider extension in this browser.</p>
       <p class="aside">Spider is optional. Phones and Cloud HQ work fine without it.</p>
+      <p class="spider-phone">Spider is a desktop extension for Chrome or Edge, so there’s nothing to set up on a phone.</p>
       <div class="panel-actions">
         <button id="bridge-recheck" class="btn btn-quiet" type="button">Check again</button>
       </div>
@@ -300,9 +370,21 @@
         <summary>Why does Cloud HQ ask me to sign in with ChatGPT?</summary>
         <p>Cloud HQ is hosted on ChatGPT Sites, so it uses your ChatGPT sign-in to check it’s you before any desk opens. SPHERE never sees your password.</p>
       </details>
+      <details id="faq-watch">
+        <summary>How does the watch behave on a phone?</summary>
+        <p>It keeps time from your phone’s own clock, so a stopwatch or timer keeps counting through a reload, a locked screen or a trip to another app. While one runs, SPHERE asks the phone to keep the screen awake. If the screen locks anyway, iPhone pauses the page: you’ll hear the chime when you come back, and the display says Time’s up. After one visit the page opens without a signal too. To wear it full screen on an iPhone, tap Share, then Add to Home Screen.</p>
+      </details>
       <details id="faq-spider">
         <summary>Do I need Spider?</summary>
         <p>No. Spider is an optional extension for desktop Chrome or Edge. It keeps the spin here in step with Spider’s own SPHERE page. Phones and Cloud HQ work without it.</p>
+      </details>
+      <details id="faq-links">
+        <summary>Are there short links?</summary>
+        <p>Yes. Type them straight into the address bar:</p>
+        <ul class="short-links">
+          <li><a class="link-plain" href="/tasks">cavemanfocus.si/tasks</a>, <a class="link-plain" href="/notes">/notes</a>, <a class="link-plain" href="/links">/links</a>, <a class="link-plain" href="/photos">/photos</a>, <a class="link-plain" href="/workbench">/workbench</a> and <a class="link-plain" href="/rooms">/rooms</a> open that desk in Cloud HQ.</li>
+          <li><a class="link-plain" href="/stopwatch">/stopwatch</a>, <a class="link-plain" href="/timer">/timer</a> and <a class="link-plain" href="/focus">/focus</a> open the watch that way. <a class="link-plain" href="/timer/10">/timer/10</a> readies a 10-minute timer.</li>
+        </ul>
       </details>
       <details id="faq-colors">
         <summary>What do the marker colors mean?</summary>
@@ -316,7 +398,7 @@
   <dl class="tb-grid">
     <div class="tb-cell tb-name"><dt>Drawing</dt><dd>SPHERE front door</dd></div>
     <div class="tb-cell"><dt>Owner</dt><dd>Caveman Focus</dd></div>
-    <div class="tb-cell"><dt>Revision</dt><dd>E, 3 Dec 2026 <button type="button" class="btn btn-text" id="whatsnew-open" aria-haspopup="dialog" aria-controls="whatsnew">What’s new</button></dd></div>
+    <div class="tb-cell"><dt>Revision</dt><dd>F, 3 Dec 2026 <button type="button" class="btn btn-text" id="whatsnew-open" aria-haspopup="dialog" aria-controls="whatsnew">What’s new</button></dd></div>
     <div class="tb-cell"><dt>Material</dt><dd>Public page. Private data stays in Cloud HQ.</dd></div>
     <div class="tb-cell"><dt>Scale</dt><dd>1 marker = 1 desk</dd></div>
     <div class="tb-cell tb-keys"><dt>Shortcuts</dt><dd><kbd>/</kbd> find a desk, <kbd>1</kbd>–<kbd>6</kbd> pick a desk, <kbd>Space</kbd> spin or stop, <kbd>T</kbd> Daylight Ops, <kbd>?</kbd> every shortcut <button type="button" class="btn btn-text" id="keys-open" aria-haspopup="dialog" aria-controls="keysheet">All shortcuts</button></dd></div>
@@ -334,11 +416,12 @@
     <h2 id="finder-title" class="sr-only">Find a desk or a command</h2>
     <div class="finder-bar">
       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
-      <input id="cmd-input" type="text" placeholder="Type a desk or a command" autocomplete="off" spellcheck="false"
+      <input id="cmd-input" type="text" placeholder="A desk, a command, or a time like 10 min" autocomplete="off" spellcheck="false"
         role="combobox" aria-expanded="true" aria-controls="cmd-list" aria-autocomplete="list" aria-label="Find a desk or a command">
       <button type="button" class="btn btn-text" id="finder-close">Close</button>
     </div>
     <ul id="cmd-list" class="cmd-list" role="listbox" aria-label="Matches"></ul>
+    <p id="cmd-status" class="sr-only" role="status"></p>
     <p class="finder-foot"><kbd>↑</kbd> <kbd>↓</kbd> to move, <kbd>Enter</kbd> to go, <kbd>Esc</kbd> to close</p>
   </div>
 </dialog>
@@ -349,6 +432,7 @@
   <table class="rev-table">
     <thead><tr><th scope="col">Rev</th><th scope="col">What changed</th><th scope="col">Date</th></tr></thead>
     <tbody>
+      <tr><th scope="row">F</th><td>The dial is now a working watch: an analog face behind the sphere with moving hands, a digital display with the time and date, a stopwatch with laps and a countdown timer that sounds when it ends. Phones open on the whole watch face. Then: a lap list you can copy, type any timer length or add a minute, a sound switch and a 24-hour clock, watch keys W, S, L and X, short links like cavemanfocus.si/timer and /photos, and bigger tap targets on phones. Later the same day: a countdown ring on the bezel, Focus 25 with a break, extra named timers, Undo after a reset, a chime that repeats until you touch the page, Keep screen on, the time left in the masthead when you scroll away, and the page and watch working offline after one visit.</td><td>3 Dec 2026</td></tr>
       <tr><th scope="row">E</th><td>Daylight Ops, a light theme drawn like a whiteprint. Also new: a home desk that SPHERE opens on, when you last opened each desk, Copy link, a keyboard shortcut sheet, Let the sphere decide, today’s spin count, and an automatic check on every change.</td><td>3 Dec 2026</td></tr>
       <tr><th scope="row">D</th><td>Rebuilt the front door: a clearer first screen with one main button, a sphere you can read like a dial, a parts list of desks, named spin speeds, a phone layout with the button in reach, plain-English answers, fonts served from this site, icons, link previews, and a page for wrong turns.</td><td>3 Dec 2026</td></tr>
       <tr><th scope="row">C</th><td>The orbital workspace: six beacons, the Spin Drive and Quick Jump.</td><td>3 Dec 2026</td></tr>
@@ -370,10 +454,15 @@
       <tr><th scope="row"><kbd>R</kbd></th><td>Recenter the sphere</td></tr>
       <tr><th scope="row"><kbd>T</kbd></th><td>Turn Daylight Ops on or off</td></tr>
       <tr><th scope="row"><kbd>Esc</kbd></th><td>Close a window, or let go of the picked desk</td></tr>
+      <tr><th scope="row"><kbd>W</kbd></th><td>Switch the watch: time, stopwatch, timer</td></tr>
+      <tr><th scope="row"><kbd>S</kbd></th><td>Start or stop the stopwatch or timer</td></tr>
+      <tr><th scope="row"><kbd>L</kbd></th><td>Record a lap</td></tr>
+      <tr><th scope="row"><kbd>X</kbd></th><td>Reset the stopwatch or timer</td></tr>
       <tr><th scope="row"><kbd>?</kbd></th><td>Show this sheet</td></tr>
     </tbody>
   </table>
   <p class="keys-note">With the sphere selected: the arrow keys turn it, <kbd>+</kbd> and <kbd>−</kbd> zoom, and <kbd>Enter</kbd> opens the picked desk.</p>
+  <p class="keys-note">In the finder, type a time to start a timer: <kbd>10 min</kbd>, <kbd>1:30</kbd>, <kbd>90s</kbd> or <kbd>until 5 pm</kbd>.</p>
   <form method="dialog" class="sheet-actions"><button class="btn btn-quiet">Close</button></form>
 </dialog>
 
@@ -381,6 +470,6 @@
 
 <noscript><p class="noscript">The sphere needs JavaScript, but every desk is still one click away in the parts list.</p></noscript>
 
-<script type="module" src="site.js"></script>
+<script type="module" src="site.js?v=44015ea1cb"></script>
 </body>
 </html>

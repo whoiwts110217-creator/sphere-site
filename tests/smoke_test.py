@@ -19,8 +19,26 @@ class Quiet(http.server.SimpleHTTPRequestHandler):
     extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map, ".js": "text/javascript", ".webmanifest": "application/manifest+json", ".woff2": "font/woff2"}
     def log_message(self, *a):
         pass
+    def send_error(self, code, message=None, explain=None):
+        # Like GitHub Pages: a missing path gets 404.html with a 404 status.
+        page = SITE / "404.html"
+        if code != 404 or not page.exists():
+            return super().send_error(code, message, explain)
+        body = page.read_bytes()
+        self.send_response(404)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
 
-srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=str(SITE)))
+class Server(http.server.ThreadingHTTPServer):
+    def handle_error(self, request, client_address):
+        # The browser hangs up on requests it no longer needs (a page left mid-load); that's not a failure.
+        if not isinstance(sys.exc_info()[1], (BrokenPipeError, ConnectionResetError)):
+            super().handle_error(request, client_address)
+
+srv = Server(("127.0.0.1", 0), functools.partial(Quiet, directory=str(SITE)))
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 BASE = f"http://127.0.0.1:{srv.server_address[1]}/"
 
@@ -194,7 +212,7 @@ with sync_playwright() as p:
     lock = page.inner_text("#lock-card")
     check("decide: the sphere lands on a desk", page.evaluate("document.getElementById('lock-card').classList.contains('is-locked')") and "Open" in lock, lock[:60])
     page.screenshot(path=str(OUT / "desktop-decided.png"))
-    check("api: revision is E", page.evaluate("window.sphereSite.revision") == "E")
+    check("api: revision is F", page.evaluate("window.sphereSite.revision") == "F")
     ctx.close()
 
     # Daylight Ops follows a light system setting when nothing is chosen
@@ -213,6 +231,113 @@ with sync_playwright() as p:
         page.screenshot(path=str(OUT / f"{name}-full.png"), full_page=True)
         ctx.close()
 
+    # Rev F: the watch in the dial square
+    for name, opts in (("phone", dict(viewport={"width": 390, "height": 844}, device_scale_factor=3, has_touch=True, is_mobile=True)), ("tiny", dict(viewport={"width": 320, "height": 640}, device_scale_factor=2, has_touch=True, is_mobile=True))):
+        ctx = browser.new_context(**opts, color_scheme="dark", locale="en-US", timezone_id="America/Detroit")
+        page = ctx.new_page()
+        errs = []
+        page.on("pageerror", lambda e, errs=errs: errs.append(str(e)))
+        page.goto(BASE, wait_until="networkidle")
+        page.wait_for_timeout(1200)
+        box = page.evaluate("(() => { const r = document.querySelector('.dial-stage').getBoundingClientRect(); return {top: r.top, bottom: r.bottom, left: r.left, right: r.right, vh: innerHeight, vw: innerWidth}; })()")
+        check(f"watch {name}: the whole watch face is on the first screen", box["top"] >= 0 and box["bottom"] <= box["vh"] and box["left"] >= 0 and box["right"] <= box["vw"], json.dumps(box))
+        inside = page.evaluate("""(() => { const s = document.querySelector('.dial-stage').getBoundingClientRect();
+            return [...document.querySelectorAll('.pusher:not([hidden])')].every((b) => { const r = b.getBoundingClientRect();
+              const cx = s.left + s.width / 2, cy = s.top + s.height / 2, R = s.width / 2;
+              const far = [[r.right, r.bottom], [r.left, r.bottom], [r.right, r.top], [r.left, r.top]].map(([x, y]) => Math.hypot(x - cx, y - cy));
+              return r.left >= s.left - 1 && r.right <= s.right + 1 && r.top >= s.top - 1 && r.bottom <= s.bottom + 1 && Math.min(...far) > R * 0.86; }); })()""")
+        check(f"watch {name}: corner buttons sit in the corners, clear of the hour markers", inside)
+        check(f"watch {name}: no page errors", not errs, "; ".join(errs[:3]))
+        ctx.close()
+
+    ctx = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, has_touch=True, is_mobile=True, color_scheme="dark", locale="en-US", timezone_id="America/Detroit")
+    ctx.add_init_script("window.__wake = []; Object.defineProperty(navigator, 'wakeLock', {configurable: true, value: {request: async () => { window.__wake.push('on'); return {release: async () => { window.__wake.push('off'); }, addEventListener() {}}; }}});")
+    page = ctx.new_page()
+    errs = []
+    page.on("pageerror", lambda e: errs.append(str(e)))
+    page.goto(BASE, wait_until="networkidle")
+    page.wait_for_timeout(1200)
+    check("watch: screen readers get the time as text", page.inner_text("#watch-readout").startswith("Time: "), page.inner_text("#watch-readout"))
+    now = page.evaluate("""(() => { const s = window.sphereSite.watchState(); const d = new Date();
+        return {s, h: d.getHours(), m: d.getMinutes(), sec: d.getSeconds(), text: d.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit', second: '2-digit'}), date: d.toLocaleDateString('en-US', {weekday: 'short', month: 'short', day: 'numeric'})}; })()""")
+    st = now["s"]
+    shown = (st["text"] + " " + st["period"]).strip()
+    check("watch: digital display shows the local time", abs((lambda a, b: a - b)(*[int(x.split(':')[0]) * 3600 + int(x.split(':')[1]) * 60 + int(x.split(':')[2].split()[0]) for x in (shown, now["text"])])) <= 2, f"{shown} vs {now['text']}")
+    check("watch: digital display shows the date", st["sub"] == now["date"], f"{st['sub']} vs {now['date']}")
+    exp_min = (now["m"] + now["sec"] / 60) * 6
+    exp_hr = ((now["h"] % 12) + now["m"] / 60 + now["sec"] / 3600) * 30
+    dm = abs((st["minuteDeg"] - exp_min + 180) % 360 - 180)
+    dh = abs((st["hourDeg"] - exp_hr + 180) % 360 - 180)
+    check("watch: hands show the same time", dm < 1.5 and dh < 0.5, f"minute off {dm:.2f}deg, hour off {dh:.2f}deg")
+    a1 = page.evaluate("window.sphereSite.watchState().secondDeg")
+    page.wait_for_timeout(1100)
+    a2 = page.evaluate("window.sphereSite.watchState().secondDeg")
+    check("watch: the seconds hand moves", abs(((a2 - a1) % 360)) > 3, f"{a1:.1f} -> {a2:.1f}")
+    page.tap("#watch-mode")
+    page.wait_for_timeout(150)
+    check("stopwatch: the mode button switches to the stopwatch", page.evaluate("window.sphereSite.watchState().mode") == "stopwatch")
+    page.tap("#watch-primary")
+    page.wait_for_timeout(1200)
+    page.tap("#watch-secondary")
+    page.wait_for_timeout(300)
+    sw = page.evaluate("window.sphereSite.watchState()")
+    check("stopwatch: runs and records a lap", sw["stopwatch"]["running"] and sw["stopwatch"]["elapsed"] >= 1100 and len(sw["stopwatch"]["laps"]) == 1 and sw["sub"].startswith("Lap 1"), json.dumps(sw["stopwatch"]))
+    check("stopwatch: keeps the screen awake while it runs", page.evaluate("window.__wake") == ["on"], json.dumps(page.evaluate("window.__wake")))
+    page.tap("#watch-primary")
+    page.wait_for_timeout(150)
+    stopped = page.evaluate("window.sphereSite.watchState().stopwatch")
+    check("stopwatch: lets the screen sleep again when stopped", page.evaluate("window.__wake") == ["on", "off"], json.dumps(page.evaluate("window.__wake")))
+    page.reload(wait_until="networkidle")
+    page.wait_for_timeout(600)
+    kept = page.evaluate("window.sphereSite.watchState()")
+    check("stopwatch: a reload keeps the mode, the time and the laps", kept["mode"] == "stopwatch" and not kept["stopwatch"]["running"] and kept["stopwatch"]["elapsed"] == stopped["elapsed"] and len(kept["stopwatch"]["laps"]) == 1, json.dumps(kept["stopwatch"]))
+    page.tap("#watch-secondary")
+    page.wait_for_timeout(150)
+    check("stopwatch: reset clears it", page.evaluate("window.sphereSite.watchState().stopwatch.elapsed") == 0)
+    page.tap("#watch-mode")
+    page.wait_for_timeout(150)
+    tm = page.evaluate("window.sphereSite.watchState()")
+    check("timer: starts at 5:00", tm["mode"] == "timer" and tm["text"] == "05:00", tm["text"])
+    for _ in range(4):
+        page.tap("#watch-secondary")
+    page.tap("#watch-adjust")
+    page.wait_for_timeout(150)
+    check("timer: minus and plus step through the presets", page.evaluate("window.sphereSite.watchState().text") == "01:00", page.evaluate("window.sphereSite.watchState().text"))
+    page.tap("#watch-primary")
+    page.wait_for_timeout(1300)
+    run = page.evaluate("window.sphereSite.watchState()")
+    check("timer: counts down", run["timer"]["running"] and run["text"] in ("00:59", "00:58"), run["text"])
+    page.tap("#watch-primary")
+    page.wait_for_timeout(150)
+    paused = page.evaluate("window.sphereSite.watchState()")
+    check("timer: pause holds the time", (not paused["timer"]["running"]) and paused["sub"] == "Timer paused", paused["sub"])
+    page.tap("#watch-secondary")
+    page.wait_for_timeout(150)
+    check("timer: reset returns to the preset", page.evaluate("window.sphereSite.watchState().text") == "01:00")
+    page.screenshot(path=str(OUT / "phone-watch-timer.png"))
+    check("watch: no page errors while using it", not errs, "; ".join(errs[:3]))
+    ctx.close()
+
+    # A timer that ended while the page was closed shows Time's up on the next visit
+    ctx = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, color_scheme="dark")
+    ctx.add_init_script("if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1'); localStorage.setItem('sphereWatch', JSON.stringify({mode: 'timer', sw: {}, tm: {set: 30000, running: true, end: Date.now() - 2000, left: 30000}})); }")
+    page = ctx.new_page()
+    page.goto(BASE, wait_until="networkidle")
+    page.wait_for_timeout(700)
+    done = page.evaluate("window.sphereSite.watchState()")
+    check("timer: an ended timer says Time's up", done["timer"]["done"] and done["text"] == "Time’s up" and page.title().startswith("Time’s up"), done["text"] + " / " + page.title())
+    page.screenshot(path=str(OUT / "phone-watch-done.png"))
+    ctx.close()
+
+    # Calm mode: the seconds hand ticks instead of sweeping
+    ctx = browser.new_context(viewport={"width": 390, "height": 844}, reduced_motion="reduce")
+    page = ctx.new_page()
+    page.goto(BASE, wait_until="networkidle")
+    page.wait_for_timeout(1300)
+    deg = page.evaluate("window.sphereSite.watchState().secondDeg")
+    check("watch: in calm mode the seconds hand ticks", abs(deg / 6 - round(deg / 6)) < 1e-6, f"{deg}")
+    ctx.close()
+
     # Reduced motion: calm mode on by default, no intro sweep
     ctx = browser.new_context(viewport={"width": 1280, "height": 800}, reduced_motion="reduce")
     page = ctx.new_page()
@@ -227,6 +352,19 @@ with sync_playwright() as p:
     page.goto(BASE + "404.html", wait_until="networkidle")
     page.screenshot(path=str(OUT / "phone-404.png"))
     ctx.close()
+
+    # Everything added after the first Rev F build lives in tests/more_checks.py
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import more_checks
+    more_checks.run(browser, BASE, OUT, check, SITE)
+    more_checks.run3(browser, BASE, OUT, check, SITE)
+    more_checks.run3b(browser, BASE, OUT, check, SITE)
+    more_checks.run3c(browser, BASE, OUT, check, SITE)
+    more_checks.run4(browser, BASE, OUT, check, SITE)
+    more_checks.run4b(browser, BASE, OUT, check, SITE)
+    more_checks.run4c(browser, BASE, OUT, check, SITE)
+    more_checks.run5(browser, BASE, OUT, check, SITE)
+    more_checks.run5b(browser, BASE, OUT, check, SITE)
     browser.close()
 
 srv.shutdown()

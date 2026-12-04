@@ -1,0 +1,838 @@
+"""More front-door checks, run by smoke_test.py (so CI covers them).
+
+Each section checks one improvement from the ledger. Call run(browser, BASE, OUT, check, SITE)."""
+import json, struct
+from pathlib import Path
+
+HQ = "https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site"
+PHONE = dict(viewport={"width": 390, "height": 844}, device_scale_factor=2, has_touch=True, is_mobile=True, locale="en-US", timezone_id="America/Detroit")
+IPHONE_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1"
+# Count oscillators and capture clipboard writes, so sound and copying can be checked headless.
+PROBES = """
+window.__osc = 0; window.__copied = [];
+(() => { const AC = window.AudioContext || window.webkitAudioContext; if (AC) { const o = AC.prototype.createOscillator; AC.prototype.createOscillator = function () { window.__osc++; return o.apply(this, arguments); }; } })();
+try { Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t) => { window.__copied.push(String(t)); } } }); } catch (e) {}
+"""
+
+
+def png_size(path):
+    with open(path, "rb") as fh:
+        head = fh.read(24)
+    return struct.unpack(">II", head[16:24])
+
+
+def tall_enough(page, selector, min_h=44, min_w=0):
+    return page.evaluate("""([sel, h, w]) => { const els = [...document.querySelectorAll(sel)].filter((e) => e.getClientRects().length);
+        return {n: els.length, small: els.filter((e) => { const r = e.getBoundingClientRect(); return r.height < h - 0.5 || r.width < w - 0.5; })
+          .map((e) => (e.id || e.textContent.trim().slice(0, 20)) + ' ' + Math.round(e.getBoundingClientRect().width) + 'x' + Math.round(e.getBoundingClientRect().height))}; }""", [selector, min_h, min_w])
+
+
+def run(browser, BASE, OUT, check, SITE):
+    state = lambda page: page.evaluate("window.sphereSite.watchState()")
+
+    # ---------------------------------------------------------------- short links on the 404 page
+    ctx = browser.new_context(**PHONE, color_scheme="dark")
+    ctx.route(HQ + "/**", lambda r: r.fulfill(status=200, content_type="text/html", body="<title>HQ</title>"))
+    ctx.route(HQ, lambda r: r.fulfill(status=200, content_type="text/html", body="<title>HQ</title>"))
+    page = ctx.new_page()
+    page.goto(BASE + "tasks")
+    page.wait_for_url(HQ + "/?desk=tasks", timeout=5000)
+    ok1 = page.url == HQ + "/?desk=tasks"
+    page.goto(BASE + "photos/")
+    page.wait_for_url(HQ + "/?desk=images", timeout=5000)
+    check("short links: /tasks and /photos open those desks", ok1 and page.url == HQ + "/?desk=images", page.url)
+    page.goto(BASE + "stopwatch")
+    page.wait_for_url(BASE, timeout=5000)
+    page.wait_for_timeout(600)
+    sw_mode = state(page)["mode"]
+    page.goto(BASE + "timer/10")
+    page.wait_for_url(BASE, timeout=5000)
+    page.wait_for_timeout(600)
+    st = state(page)
+    check("short links: /stopwatch and /timer/10 open the watch that way", sw_mode == "stopwatch" and st["mode"] == "timer" and st["timer"]["set"] == 600000, f"{sw_mode} / {st['mode']} {st['timer']['set']}")
+    check("watch links are one-shot: the address loses the #, so a reload keeps your choice", page.url == BASE, page.url)
+    page.goto(BASE + "no-such-page")
+    page.wait_for_timeout(300)
+    where = page.evaluate("(() => { const p = document.getElementById('lost-path'); return p && !p.hidden ? document.getElementById('lost-where').textContent : ''; })()")
+    check("404: says which address wasn't found", where == "/no-such-page", where)
+    small = tall_enough(page, "a", 44, 44)
+    check("404 phone: every link is at least 44px tall", small["n"] >= 8 and not small["small"], json.dumps(small))
+    ctx.close()
+
+    ctx = browser.new_context(**PHONE, color_scheme="light")
+    page = ctx.new_page()
+    page.goto(BASE + "missing", wait_until="networkidle")
+    page.wait_for_timeout(300)
+    look = page.evaluate("""(() => { const c = document.querySelector('.l-body'); const f = getComputedStyle(c).fill;
+        const n = f.match(/\\d+/g).slice(0, 3).map(Number); return {fill: f, light: n.reduce((a, b) => a + b, 0) > 600, meta: document.querySelector('meta[name=theme-color]').content}; })()""")
+    page.screenshot(path=str(OUT / "phone-404-light.png"))
+    check("404 in Daylight Ops: the drawing and Safari's bar turn light", look["light"] and look["meta"] == "#f4f7fb", json.dumps(look))
+    ctx.close()
+
+    # ---------------------------------------------------------------- Safari's bar color before any script runs
+    ctx = browser.new_context(viewport={"width": 390, "height": 844}, color_scheme="light")
+    page = ctx.new_page()
+    page.route("**/site.js*", lambda r: r.abort())
+    page.goto(BASE, wait_until="domcontentloaded")
+    meta = page.evaluate("document.querySelector('meta[name=theme-color]').content")
+    check("theme color: Daylight Ops tints Safari's bar from the first paint", meta == "#f4f7fb", meta)
+    check("home screen: the icon is named SPHERE on iPhone", page.evaluate("document.querySelector('meta[name=apple-mobile-web-app-title]')?.content") == "SPHERE")
+    ctx.close()
+
+    # ---------------------------------------------------------------- app manifest: maskable icons and shortcuts
+    man = json.loads((SITE / "manifest.webmanifest").read_text())
+    mask = [i for i in man["icons"] if i.get("purpose") == "maskable"]
+    sizes_ok = all((SITE / i["src"]).exists() and "%dx%d" % png_size(SITE / i["src"]) == i["sizes"] for i in man["icons"] if i["type"] == "image/png")
+    check("manifest: maskable icons for Android home screens", len(mask) == 2 and sizes_ok and man.get("id") == "/", json.dumps(mask))
+    sc = man.get("shortcuts", [])
+    check("manifest: home screen shortcuts for the stopwatch and timers", [s["url"] for s in sc] == ["./#stopwatch", "./#timer", "./#timer-10"])
+
+    # ---------------------------------------------------------------- watch hash links
+    ctx = browser.new_context(**PHONE, color_scheme="dark")
+    page = ctx.new_page()
+    page.goto(BASE + "#stopwatch", wait_until="networkidle")
+    page.wait_for_timeout(500)
+    a = state(page)["mode"]
+    page.goto(BASE + "#timer", wait_until="networkidle")
+    page.wait_for_timeout(300)
+    b = state(page)["mode"]
+    page.goto(BASE + "#watch", wait_until="networkidle")
+    page.wait_for_timeout(300)
+    c = state(page)["mode"]
+    check("hash links: #stopwatch, #timer and #watch pick the watch mode", (a, b, c) == ("stopwatch", "timer", "time"), f"{a} {b} {c}")
+    page.goto(BASE + "#timer-25", wait_until="networkidle")
+    page.wait_for_timeout(300)
+    st = state(page)
+    check("hash links: #timer-25 sets a 25-minute timer", st["mode"] == "timer" and st["timer"]["set"] == 25 * 60000 and not st["timer"]["running"], json.dumps(st["timer"]))
+    ctx.close()
+
+    # ---------------------------------------------------------------- phone tap targets, one check per area
+    ctx = browser.new_context(**PHONE, color_scheme="dark")
+    page = ctx.new_page()
+    page.goto(BASE, wait_until="networkidle")
+    page.wait_for_timeout(700)
+    r = tall_enough(page, ".parts a")
+    check("phone: desk names and the Job Rooms link are 44px tall", r["n"] == 7 and not r["small"], json.dumps(r))
+    r = tall_enough(page, "#straight-to-tasks")
+    check("phone: the Go straight to link is 44px tall", r["n"] == 1 and not r["small"], json.dumps(r))
+    r1, r2 = tall_enough(page, "#spinreset"), tall_enough(page, ".chip-small", 44, 44)
+    check("phone: spin Reset and the turn chips are 44px or more", not r1["small"] and r2["n"] == 4 and not r2["small"], json.dumps([r1, r2]))
+    r = tall_enough(page, ".title-block button")
+    check("phone: What's new and All shortcuts are 44px tall", r["n"] >= 1 and not r["small"], json.dumps(r))
+    page.evaluate("window.sphereSite.focusBeacon('workbench')")
+    page.wait_for_timeout(500)
+    r = tall_enough(page, "#lock-card a, #lock-card button")
+    check("phone: every button in the picked-desk card is 44px tall", r["n"] == 5 and not r["small"], json.dumps(r))
+    sizes = page.evaluate("[...document.querySelectorAll('#spinturns, #cmd-input, #timer-min, #timer-sec')].map((e) => parseFloat(getComputedStyle(e).fontSize))")
+    check("phone: typing in any box doesn't make Safari zoom (16px text or more)", len(sizes) == 4 and min(sizes) >= 16, json.dumps(sizes))
+    page.click("#find-open")
+    page.wait_for_timeout(200)
+    r = tall_enough(page, "#finder-close, #cmd-list li")
+    check("phone: the finder's Close and every result are 44px tall", r["n"] >= 10 and not r["small"], json.dumps(r))
+    page.keyboard.press("Escape")
+    ctx.close()
+
+    # ---------------------------------------------------------------- iPhone: Add to Home Screen tip
+    ctx = browser.new_context(**PHONE, user_agent=IPHONE_UA, color_scheme="dark")
+    page = ctx.new_page()
+    page.goto(BASE, wait_until="networkidle")
+    page.wait_for_timeout(400)
+    shown = page.is_visible("#home-tip")
+    page.screenshot(path=str(OUT / "iphone-home-tip.png"))
+    page.click("#home-tip-close")
+    page.reload(wait_until="networkidle")
+    page.wait_for_timeout(300)
+    check("iPhone: a tip explains Add to Home Screen, and Got it hides it for good", shown and not page.is_visible("#home-tip"))
+    ctx.close()
+    ctx = browser.new_context(**PHONE, color_scheme="dark")
+    page = ctx.new_page()
+    page.goto(BASE, wait_until="networkidle")
+    check("iPhone tip: not shown on other phones", not page.is_visible("#home-tip"))
+    ctx.close()
+
+    # ---------------------------------------------------------------- the watch panel
+    ctx = browser.new_context(**PHONE, color_scheme="dark")
+    ctx.add_init_script(PROBES)
+    page = ctx.new_page()
+    errs = []
+    page.on("pageerror", lambda e: errs.append(str(e)))
+    page.goto(BASE + "#stopwatch", wait_until="networkidle")
+    page.wait_for_timeout(500)
+    empty = page.is_visible("#laps-empty")
+    page.tap("#watch-primary")
+    for wait in (250, 450, 150):
+        page.wait_for_timeout(wait)
+        page.tap("#watch-secondary")
+    page.wait_for_timeout(100)
+    rows = page.evaluate("[...document.querySelectorAll('#laps-body tr:not(#lap-live)')].map((tr) => tr.innerText.replace(/\\s+/g, ' ').trim())")
+    page.screenshot(path=str(OUT / "phone-laps.png"))
+    check("laps: the list shows every lap, newest first", empty and len(rows) == 3 and rows[0].startswith("Lap 3") and rows[2].startswith("Lap 1"), json.dumps(rows))
+    check("laps: the fastest and slowest laps are marked", any("Fastest" in x for x in rows) and any("Slowest" in x for x in rows), json.dumps(rows))
+    page.tap("#laps-copy")
+    page.wait_for_timeout(200)
+    copied = page.evaluate("window.__copied.slice(-1)[0] || ''")
+    check("laps: Copy laps puts them on the clipboard", copied.startswith("Stopwatch ") and "Lap 1  " in copied and "Lap 3  " in copied, copied[:80])
+    page.tap("#watch-primary")
+    page.tap("#watch-mode")
+    page.wait_for_timeout(150)
+    page.fill("#timer-min", "7")
+    page.fill("#timer-sec", "30")
+    page.tap("#timer-start")
+    page.wait_for_timeout(1200)
+    st = state(page)
+    check("timer: type minutes and seconds, then start", st["timer"]["running"] and st["timer"]["set"] == 450000 and st["text"] in ("07:29", "07:28"), json.dumps(st["timer"]) + " " + st["text"])
+    title = page.title()
+    check("timer: the tab title counts down while it runs", title.startswith("07:2") and " left · " in title, title)
+    before = state(page)["timer"]["left"]
+    page.tap("#timer-plus")
+    page.wait_for_timeout(100)
+    after = state(page)["timer"]["left"]
+    check("timer: Add 1 minute while it runs", 59000 <= after - before <= 61000, f"{before} -> {after}")
+    page.tap("#watch-primary")
+    page.tap("#watch-secondary")
+    page.reload(wait_until="networkidle")
+    page.wait_for_timeout(400)
+    check("timer: a typed length survives a reload", state(page)["timer"]["set"] == 450000, str(state(page)["timer"]["set"]))
+    # Sound off: a finished timer makes no sound; sound on: it does.
+    page.tap("#watch-sound")
+    page.fill("#timer-min", "0")
+    page.fill("#timer-sec", "1")
+    page.tap("#timer-start")
+    page.wait_for_timeout(1700)
+    quiet = page.evaluate("window.__osc")
+    off_pressed = page.get_attribute("#watch-sound", "aria-pressed")
+    page.tap("#watch-sound")
+    page.tap("#timer-start")
+    page.wait_for_timeout(1700)
+    loud = page.evaluate("window.__osc")
+    check("sound: the Sound switch silences the timer chime, and turns it back on", off_pressed == "false" and quiet == 0 and loud > 0 and state(page)["settings"]["sound"], f"off={quiet} on={loud}")
+    page.tap("#watch-mode")
+    page.wait_for_timeout(100)
+    page.tap("#watch-24h")
+    page.wait_for_timeout(150)
+    st = page.evaluate("(() => { const s = window.sphereSite.watchState(); return {text: s.text, period: s.period, h: new Date().getHours(), h24: s.settings.h24}; })()")
+    check("clock: the 24-hour switch shows 24-hour time", st["h24"] and st["period"] == "" and int(st["text"].split(":")[0]) == st["h"], json.dumps(st))
+    page.reload(wait_until="networkidle")
+    page.wait_for_timeout(300)
+    check("clock: the 24-hour choice is remembered", state(page)["settings"]["h24"] is True and state(page)["period"] == "")
+    page.tap("#watch-mode")
+    page.tap("#watch-mode")
+    page.fill("#timer-min", "0")
+    page.fill("#timer-sec", "2")
+    # Start 0.1 s past a clock second: the old once-a-second tick would then finish about 0.9 s late.
+    late = page.evaluate("""() => new Promise((done) => setTimeout(() => { const t0 = Date.now(); document.getElementById('timer-start').click();
+        const iv = setInterval(() => { if (window.sphereSite.watchState().timer.done) { clearInterval(iv); done(Date.now() - t0 - 2000); } }, 4); }, (1100 - Date.now() % 1000) % 1000))""")
+    check("timer: ends on the dot, not up to a second late", -5 <= late <= 120, f"{late}ms late")
+    check("watch panel: no page errors", not errs, "; ".join(errs[:3]))
+    ctx.close()
+
+    # ---------------------------------------------------------------- keyboard and finder for the watch
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800}, color_scheme="dark")
+    page = ctx.new_page()
+    page.goto(BASE, wait_until="networkidle")
+    page.wait_for_timeout(500)
+    page.mouse.click(5, 300)
+    page.keyboard.press("w")
+    page.keyboard.press("s")
+    page.wait_for_timeout(300)
+    page.keyboard.press("l")
+    page.keyboard.press("s")
+    page.wait_for_timeout(100)
+    mid = state(page)
+    page.keyboard.press("x")
+    page.wait_for_timeout(100)
+    end = state(page)
+    sheet = page.inner_text("#keysheet")
+    check("keys: W, S, L and X run the watch, and the shortcut sheet lists them",
+          mid["mode"] == "stopwatch" and not mid["stopwatch"]["running"] and len(mid["stopwatch"]["laps"]) == 1 and mid["stopwatch"]["elapsed"] > 200
+          and end["stopwatch"]["elapsed"] == 0 and all(k in sheet for k in ("Switch the watch", "Record a lap", "Reset the stopwatch")), json.dumps(mid["stopwatch"]))
+    page.keyboard.press("/")
+    page.keyboard.type("timer 12")
+    page.wait_for_timeout(150)
+    first = page.inner_text("#cmd-list li:first-child")
+    page.keyboard.press("Enter")
+    page.wait_for_timeout(300)
+    st = state(page)
+    check("finder: typing 'timer 12' starts a 12-minute timer", "Start a 12:00 timer" in first and st["timer"]["running"] and st["timer"]["set"] == 720000, first)
+    ctx.close()
+
+
+# ==================================================================== batch 3
+NOTIFY_PROBE = """
+window.__notes = []; window.__hidden = false;
+Object.defineProperty(document, 'hidden', { configurable: true, get: () => window.__hidden });
+class FakeNote { constructor(t, o) { window.__notes.push({ title: t, body: (o || {}).body || '' }); } }
+FakeNote.permission = 'granted'; FakeNote.requestPermission = async () => 'granted';
+window.Notification = FakeNote;
+"""
+
+
+def ring_pixel(page):
+    """Colour of the bezel at three o'clock, where the timer ring passes."""
+    return page.evaluate("""(() => { const c = document.getElementById('globe'); const r = c.getBoundingClientRect();
+        const k = c.width / r.width, S = Math.min(r.width, r.height), fr = S * 0.5;
+        const x = Math.round((r.width / 2 + fr * 0.975) * k), y = Math.round((r.height / 2) * k);
+        const d = c.getContext('2d').getImageData(x - 1, y - 1, 3, 3).data; let best = [0, 0, 0];
+        for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] - d[i + 2] > best[0] + best[1] - best[2]) best = [d[i], d[i + 1], d[i + 2]];
+        return best; })()""")
+
+
+def run3(browser, BASE, OUT, check, SITE):
+    state = lambda page: page.evaluate("window.sphereSite.watchState()")
+
+    # Countdown ring on the bezel, focus timer and break, recent timers, clock-time countdowns
+    ctx = browser.new_context(**PHONE, color_scheme="dark")
+    ctx.add_init_script(PROBES)
+    page = ctx.new_page()
+    errs = []
+    page.on("pageerror", lambda e: errs.append(str(e)))
+    page.goto(BASE + "#timer-10", wait_until="networkidle")
+    page.wait_for_timeout(400)
+    before = ring_pixel(page)
+    page.tap("#watch-primary")
+    page.wait_for_timeout(500)
+    after = ring_pixel(page)
+    st = state(page)
+    page.screenshot(path=str(OUT / "phone-timer-ring.png"))
+    straw = after[0] > 150 and after[1] > 120 and after[2] < 140
+    check("timer ring: the time left shows as a ring on the bezel", straw and not (before[0] > 150 and before[2] < 140) and 0.95 < st["timer"]["ring"] <= 1, f"{before} -> {after}, ring {st['timer']['ring']:.3f}")
+    page.tap("#watch-secondary")
+    page.wait_for_timeout(200)
+    page.tap("#timer-focus")
+    page.wait_for_timeout(300)
+    st = state(page)
+    check("focus: Focus 25 starts a 25-minute focus timer", st["timer"]["running"] and st["timer"]["set"] == 1500000 and st["timer"]["label"] == "Focus" and st["sub"] == "Focus running", json.dumps(st["timer"]) + " " + st["sub"])
+    # Let it finish quickly: rewrite its end time, as a returning visit would find it
+    page.evaluate("(() => { const w = JSON.parse(localStorage.getItem('sphereWatch')); w.tm.end = Date.now() + 600; localStorage.setItem('sphereWatch', JSON.stringify(w)); })()")
+    page.reload(wait_until="networkidle")
+    page.wait_for_timeout(300)
+    page.wait_for_function("window.sphereSite.watchState().timer.done", timeout=4000)
+    page.wait_for_timeout(200)
+    st = state(page)
+    brk = page.is_visible("#timer-break")
+    fc = page.inner_text("#focus-count") if page.is_visible("#focus-count") else ""
+    check("focus: when it ends, you get a Take a 5-minute break button", brk and st["sub"].startswith("Focus"), st["sub"])
+    check("focus: today's focus sessions are counted", st["focusToday"] == 1 and fc == "One focus session today.", fc)
+    page.tap("#timer-break")
+    page.wait_for_timeout(200)
+    st = state(page)
+    check("focus: the break is a 5-minute timer named Break", st["timer"]["running"] and st["timer"]["set"] == 300000 and st["timer"]["label"] == "Break", json.dumps(st["timer"]))
+    page.tap("#watch-primary")
+    page.tap("#watch-secondary")
+    page.wait_for_timeout(150)
+    for v in ("3", "4"):
+        page.fill("#timer-min", v)
+        page.fill("#timer-sec", "0")
+        page.tap("#timer-start")
+        page.wait_for_timeout(150)
+        page.tap("#watch-primary")
+        page.tap("#watch-secondary")
+        page.wait_for_timeout(150)
+    chips = page.evaluate("[...document.querySelectorAll('#timer-quick [data-recent]')].map((b) => b.textContent)")
+    page.click("#timer-quick [data-recent]")
+    page.wait_for_timeout(150)
+    st = state(page)
+    check("recent timers: typed lengths come back as one-tap chips", chips == ["04:00", "03:00"] and st["timer"]["running"] and st["timer"]["set"] == 240000, json.dumps(chips))
+    page.tap("#watch-primary")
+    page.tap("#watch-secondary")
+    check("timer panel: no page errors", not errs, "; ".join(errs[:3]))
+    ctx.close()
+
+    # Finder: count down to a clock time
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800}, color_scheme="dark", locale="en-US", timezone_id="America/Detroit")
+    page = ctx.new_page()
+    page.goto(BASE, wait_until="networkidle")
+    page.wait_for_timeout(300)
+    target = page.evaluate("(() => { const d = new Date(Date.now() + 2 * 3600e3); return {h: d.getHours(), m: d.getMinutes()}; })()")
+    h12 = target["h"] % 12 or 12
+    q = f"until {h12}:{target['m']:02d} {'pm' if target['h'] >= 12 else 'am'}"
+    page.mouse.click(5, 300)
+    page.keyboard.press("/")
+    page.keyboard.type(q)
+    page.wait_for_timeout(150)
+    first = page.inner_text("#cmd-list li:first-child")
+    page.keyboard.press("Enter")
+    page.wait_for_timeout(200)
+    st = state(page)
+    left = st["timer"]["left"]
+    check("finder: 'until 3:45 pm' counts down to that time", first.startswith("Count down to") and st["timer"]["running"] and 2 * 3600e3 - 61000 <= left <= 2 * 3600e3, f"{q!r}: {first!r}, left {left}")
+    ctx.close()
+
+    # Stopwatch: the lap in progress counts up at the top of the list
+    ctx = browser.new_context(**PHONE, color_scheme="dark")
+    page = ctx.new_page()
+    page.goto(BASE + "#stopwatch", wait_until="networkidle")
+    page.wait_for_timeout(300)
+    page.tap("#watch-primary")
+    page.wait_for_timeout(200)
+    page.tap("#watch-secondary")
+    page.wait_for_timeout(250)
+    a = page.evaluate("(() => { const r = document.querySelector('#laps-body tr'); return r && r.id === 'lap-live' ? r.innerText : ''; })()")
+    page.wait_for_timeout(400)
+    b = page.evaluate("(() => { const r = document.querySelector('#laps-body tr'); return r && r.id === 'lap-live' ? r.innerText : ''; })()")
+    page.tap("#watch-primary")
+    page.wait_for_timeout(150)
+    gone = page.evaluate("!document.getElementById('lap-live')")
+    check("laps: the lap in progress counts up at the top while it runs", a.startswith("Lap 2") and b.startswith("Lap 2") and a != b and gone, f"{a!r} / {b!r}")
+    ctx.close()
+
+    # Landscape phone: the whole watch face fits
+    ctx = browser.new_context(viewport={"width": 844, "height": 390}, device_scale_factor=2, has_touch=True, is_mobile=True, color_scheme="dark")
+    page = ctx.new_page()
+    page.goto(BASE, wait_until="networkidle")
+    page.wait_for_timeout(500)
+    box = page.evaluate("(() => { const r = document.querySelector('.dial-stage').getBoundingClientRect(); return {top: r.top, bottom: r.bottom, vh: innerHeight}; })()")
+    page.screenshot(path=str(OUT / "landscape-top.png"))
+    check("landscape phone: the whole watch face is on the first screen", box["top"] >= 0 and box["bottom"] <= box["vh"], json.dumps(box))
+    ctx.close()
+
+    # Two tabs stay in step
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800}, color_scheme="dark")
+    p1, p2 = ctx.new_page(), ctx.new_page()
+    p1.goto(BASE + "#stopwatch", wait_until="networkidle")
+    p2.goto(BASE, wait_until="networkidle")
+    p1.click("#watch-primary")
+    p1.wait_for_timeout(500)
+    seen = p2.evaluate("window.sphereSite.watchState().stopwatch")
+    p2.click("#watch-24h")
+    p2.wait_for_timeout(300)
+    still = p1.evaluate("window.sphereSite.watchState().stopwatch.running")
+    check("two tabs: a stopwatch started in one shows in the other, and isn't undone by it", seen["running"] and still, json.dumps(seen))
+    p1.mouse.click(5, 300)
+    p1.keyboard.press("t")
+    p1.wait_for_timeout(300)
+    theme1, theme2 = p1.get_attribute("html", "data-theme"), p2.get_attribute("html", "data-theme")
+    check("two tabs: Daylight Ops switches in every open tab", theme1 == theme2 == "light", f"{theme1} {theme2}")
+    p1.evaluate("window.sphereSite.focusBeacon('notes')")
+    p1.wait_for_timeout(600)
+    p1.click("#lock-card button:has-text('Make home desk')")
+    p1.wait_for_timeout(300)
+    p2.evaluate("""document.addEventListener('click', (e) => { const a = e.target.closest('a'); if (a && a.href.includes('chatgpt.site')) e.preventDefault(); })""")
+    p2.click("tr[data-desk=tasks] .desk-link")
+    p2.wait_for_timeout(300)
+    stored = p2.evaluate("JSON.parse(localStorage.getItem('sphereFrontDoor')).home")
+    link = p2.inner_text("#straight-to-tasks")
+    check("two tabs: a home desk set in one tab shows in the other and isn't lost", stored == "notes" and link == "Go straight to Notes", f"{stored} / {link}")
+    ctx.close()
+
+    # Alerts in other tabs (where the browser supports them)
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800}, color_scheme="dark")
+    ctx.add_init_script(NOTIFY_PROBE)
+    page = ctx.new_page()
+    page.goto(BASE + "#timer", wait_until="networkidle")
+    page.wait_for_timeout(300)
+    vis = page.is_visible("#watch-notify")
+    page.click("#watch-notify")
+    page.wait_for_timeout(200)
+    on = page.get_attribute("#watch-notify", "aria-pressed")
+    page.fill("#timer-min", "0")
+    page.fill("#timer-sec", "1")
+    page.click("#timer-start")
+    page.evaluate("window.__hidden = true")
+    page.wait_for_timeout(1600)
+    notes = page.evaluate("window.__notes")
+    check("alerts: with Alert in other tabs on, a timer that ends while you're away notifies you", vis and on == "true" and len(notes) == 1 and notes[0]["title"] == "Time’s up", json.dumps(notes))
+    ctx.close()
+    ctx = browser.new_context(**PHONE, user_agent=IPHONE_UA, color_scheme="dark")
+    page = ctx.new_page()
+    page.goto(BASE, wait_until="networkidle")
+    check("alerts: the switch is hidden on iPhone, where Safari tabs can't show them", not page.is_visible("#watch-notify"))
+    ctx.close()
+
+
+def run3b(browser, BASE, OUT, check, SITE):
+    state = lambda page: page.evaluate("window.sphereSite.watchState()")
+    import stamp
+    bad = stamp.stamp(check_only=True)
+    check("assets: every CSS and JS link carries its current version, so phones never mix old and new", not bad, "; ".join(bad) + (" (run python3 tests/stamp.py)" if bad else ""))
+
+    # Offline: after one visit, the page and the watch open without a connection
+    ctx = browser.new_context(**PHONE, color_scheme="dark")
+    page = ctx.new_page()
+    errs = []
+    page.on("pageerror", lambda e: errs.append(str(e)))
+    page.goto(BASE, wait_until="networkidle")
+    page.wait_for_function("navigator.serviceWorker && navigator.serviceWorker.controller", timeout=10000)
+    ctx.set_offline(True)
+    page.reload(wait_until="load")
+    page.wait_for_timeout(800)
+    ok = page.evaluate("typeof window.sphereSite === 'object' && window.sphereSite.revision === 'F'")
+    page.evaluate("window.sphereSite.watchState()")
+    note = page.is_visible("#net-note")
+    page.screenshot(path=str(OUT / "phone-offline.png"))
+    check("offline: after one visit, the page and the watch open without a signal", ok and not errs, "; ".join(errs[:2]))
+    page.click("#straight-to-tasks")
+    page.wait_for_timeout(300)
+    stayed = page.url.startswith(BASE)
+    toast = page.inner_text("#toast") if page.is_visible("#toast") else ""
+    check("offline: the page says so, and desk links explain instead of failing", note and stayed and "offline" in toast, toast)
+    ctx.set_offline(False)
+    page.evaluate("window.dispatchEvent(new Event('online'))")
+    page.wait_for_timeout(100)
+    check("offline: the note goes away when the connection is back", not page.is_visible("#net-note"))
+    ctx.close()
+
+    # A running timer says when it ends
+    ctx = browser.new_context(**PHONE, color_scheme="dark")
+    page = ctx.new_page()
+    page.goto(BASE + "#timer-10", wait_until="networkidle")
+    page.wait_for_timeout(300)
+    page.tap("#watch-primary")
+    page.wait_for_timeout(200)
+    ends = page.inner_text("#timer-ends") if page.is_visible("#timer-ends") else ""
+    want = page.evaluate("new Date(Date.now() + 600000 - 250).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'})")
+    check("timer: shows the clock time it will end", ends == f"Ends at {want}.", f"{ends!r} vs {want!r}")
+    keys = page.evaluate("getComputedStyle(document.querySelector('.tb-keys')).display")
+    check("phone: the footer skips keyboard shortcuts on touch-only phones", keys == "none", keys)
+    ctx.close()
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800})
+    page = ctx.new_page()
+    page.goto(BASE, wait_until="networkidle")
+    check("desktop: the footer still lists the keyboard shortcuts", page.evaluate("getComputedStyle(document.querySelector('.tb-keys')).display") != "none")
+    ctx.close()
+
+
+def run3c(browser, BASE, OUT, check, SITE):
+    state = lambda page: page.evaluate("window.sphereSite.watchState()")
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800}, color_scheme="dark")
+    page = ctx.new_page()
+    page.goto(BASE + "#stopwatch", wait_until="networkidle")
+    page.wait_for_timeout(300)
+    page.click("#watch-primary")
+    page.wait_for_timeout(1300)
+    title = page.title()
+    check("stopwatch: the tab title shows the running time", title.startswith("Stopwatch 00:01 · "), title)
+    page.evaluate("window.scrollTo(0, document.querySelector('#desks').offsetTop)")
+    page.wait_for_timeout(500)
+    chip = page.inner_text("#mast-watch-text") if page.is_visible("#mast-watch") else ""
+    page.click("#mast-watch")
+    page.wait_for_timeout(900)
+    back = page.evaluate("(() => { const r = document.getElementById('globe').getBoundingClientRect(); return r.top < innerHeight && r.bottom > 0; })()")
+    check("masthead: scrolled away, it shows the running stopwatch, and a tap brings the watch back", chip.startswith("00:0") and back, chip)
+    page.click("#watch-primary")
+    ctx.close()
+
+    fits = []
+    for w, h in ((320, 640), (390, 844)):
+        ctx = browser.new_context(viewport={"width": w, "height": h}, device_scale_factor=2, has_touch=True, is_mobile=True, color_scheme="dark")
+        page = ctx.new_page()
+        page.goto(BASE + "#timer-10", wait_until="networkidle")
+        page.wait_for_timeout(300)
+        page.tap("#watch-primary")
+        page.evaluate("window.scrollTo(0, 1600)")
+        page.wait_for_timeout(500)
+        fits.append((w, page.is_visible("#mast-watch"), page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth"),
+                     page.evaluate("Math.round(document.querySelector('.masthead-actions').getBoundingClientRect().right)")))
+        page.screenshot(path=str(OUT / f"mast-watch-{w}.png"))
+        ctx.close()
+    check("masthead: the running timer fits the masthead on small phones", all(s and o <= 0 and r <= w for w, s, o, r in fits), json.dumps(fits))
+
+    # When time's up, the watch shows it even if it was on the clock
+    ctx = browser.new_context(viewport={"width": 390, "height": 844}, color_scheme="dark")
+    page = ctx.new_page()
+    page.goto(BASE + "#timer", wait_until="networkidle")
+    page.fill("#timer-min", "0")
+    page.fill("#timer-sec", "1")
+    page.click("#timer-start")
+    page.click("#watch-mode")
+    page.wait_for_timeout(200)
+    was = state(page)["mode"]
+    page.wait_for_timeout(1400)
+    st = state(page)
+    check("timer: when time's up, the watch switches from the clock to show it", was == "time" and st["mode"] == "timer" and st["text"] == "Time’s up", f"{was} -> {st['mode']} {st['text']}")
+    ctx.close()
+
+    # /focus and #focus ready a 25-minute focus timer
+    ctx = browser.new_context(viewport={"width": 390, "height": 844}, color_scheme="dark")
+    page = ctx.new_page()
+    page.goto(BASE + "focus")
+    page.wait_for_url(BASE, timeout=5000)
+    page.wait_for_timeout(500)
+    st = state(page)
+    check("short links: /focus readies a 25-minute focus timer", st["mode"] == "timer" and st["timer"]["set"] == 1500000 and st["timer"]["label"] == "Focus" and not st["timer"]["running"] and st["sub"] == "Focus", json.dumps(st["timer"]) + " " + st["sub"])
+    ctx.close()
+
+    # Windows high contrast: pressed buttons stay visibly pressed
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800}, forced_colors="active")
+    page = ctx.new_page()
+    page.goto(BASE, wait_until="networkidle")
+    page.wait_for_timeout(300)
+    outs = page.evaluate("[...document.querySelectorAll('button[aria-pressed=true]')].filter((b) => b.getClientRects().length).map((b) => getComputedStyle(b).outlineStyle)")
+    check("high contrast: pressed buttons keep a visible outline", len(outs) >= 3 and all(o == "solid" for o in outs), json.dumps(outs))
+    ctx.close()
+
+    # FAQ about the watch, and the finder telling screen readers how many matches
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800}, color_scheme="dark")
+    page = ctx.new_page()
+    page.goto(BASE + "#faq-watch", wait_until="networkidle")
+    page.wait_for_timeout(300)
+    opened = page.evaluate("document.getElementById('faq-watch').open")
+    text = page.inner_text("#faq-watch")
+    check("questions: a plain answer on how the watch behaves when a phone locks", opened and "locks" in text and "Add to Home Screen" in text)
+    page.mouse.click(5, 300)
+    page.keyboard.press("/")
+    page.keyboard.type("note")
+    page.wait_for_timeout(200)
+    n = page.evaluate("document.querySelectorAll('#cmd-list [role=option]:not([aria-disabled])').length")
+    status = page.inner_text("#cmd-status")
+    page.keyboard.type("zzzz")
+    page.wait_for_timeout(150)
+    none = page.inner_text("#cmd-status")
+    check("finder: screen readers hear how many matches there are", status == (f"{n} matches." if n != 1 else "1 match.") and none == "No matches.", f"{status} / {none}")
+    ctx.close()
+
+
+SHARE_PROBE = "window.__shared = []; navigator.share = async (d) => { window.__shared.push(d); };"
+WAKE_PROBE = "window.__wake = []; Object.defineProperty(navigator, 'wakeLock', {configurable: true, value: {request: async () => { window.__wake.push('on'); return {release: async () => { window.__wake.push('off'); }, addEventListener() {}}; }}});"
+
+
+def run4(browser, BASE, OUT, check, SITE):
+    import re
+    state = lambda page: page.evaluate("window.sphereSite.watchState()")
+
+    # Undo a reset; the chime repeats until you touch the page
+    ctx = browser.new_context(**PHONE, color_scheme="dark")
+    ctx.add_init_script(PROBES)
+    page = ctx.new_page()
+    page.goto(BASE + "#stopwatch", wait_until="networkidle")
+    page.wait_for_timeout(300)
+    page.tap("#watch-primary")
+    page.wait_for_timeout(300)
+    page.tap("#watch-secondary")
+    page.wait_for_timeout(300)
+    page.tap("#watch-primary")
+    before = state(page)["stopwatch"]
+    page.tap("#watch-secondary")
+    page.wait_for_timeout(150)
+    reset = state(page)["stopwatch"]
+    page.click("#toast .toast-action")
+    page.wait_for_timeout(150)
+    after = state(page)["stopwatch"]
+    check("undo: an accidental stopwatch reset can be undone", reset["elapsed"] == 0 and after["elapsed"] == before["elapsed"] and after["laps"] == before["laps"], json.dumps([before, after]))
+    page.goto(BASE + "#timer-10", wait_until="networkidle")
+    page.wait_for_timeout(300)
+    page.tap("#watch-primary")
+    page.wait_for_timeout(1200)
+    page.tap("#watch-secondary")
+    page.wait_for_timeout(150)
+    page.click("#toast .toast-action")
+    page.wait_for_timeout(150)
+    st = state(page)["timer"]
+    check("undo: a timer reset by mistake keeps running after Undo", st["running"] and 590000 <= st["left"] <= 599500, json.dumps(st))
+    page.tap("#watch-primary")
+    page.tap("#watch-secondary")
+    page.fill("#timer-min", "0")
+    page.fill("#timer-sec", "1")
+    page.tap("#timer-start")
+    page.wait_for_timeout(1500)
+    first = page.evaluate("window.__osc")
+    page.wait_for_timeout(5300)
+    second = page.evaluate("window.__osc")
+    page.keyboard.press("Shift")
+    page.wait_for_timeout(5300)
+    third = page.evaluate("window.__osc")
+    check("chime: it repeats until you touch the page or press a key", first > 0 and second >= 2 * first and third == second, f"{first} -> {second} -> {third}")
+    ctx.close()
+
+    # Phones share laps and desk links through the share sheet
+    ctx = browser.new_context(**PHONE, color_scheme="dark")
+    ctx.add_init_script(SHARE_PROBE)
+    page = ctx.new_page()
+    page.goto(BASE + "#stopwatch", wait_until="networkidle")
+    page.wait_for_timeout(300)
+    page.tap("#watch-primary")
+    page.wait_for_timeout(200)
+    page.tap("#watch-secondary")
+    page.tap("#watch-primary")
+    label = page.inner_text("#laps-copy")
+    page.tap("#laps-copy")
+    page.wait_for_timeout(150)
+    page.evaluate("window.sphereSite.focusBeacon('images')")
+    page.wait_for_timeout(500)
+    link_label = page.inner_text("#lock-card .lock-small button:nth-child(2)")
+    page.tap("#lock-card .lock-small button:nth-child(2)")
+    page.wait_for_timeout(150)
+    shared = page.evaluate("window.__shared")
+    check("share: on phones, laps go to the share sheet", label == "Share laps" and shared and shared[0]["text"].startswith("Stopwatch "), f"{label} {json.dumps(shared)[:120]}")
+    check("share: on phones, a desk link goes to the share sheet", link_label == "Share link" and len(shared) == 2 and shared[1].get("url", "").endswith("#images"), f"{link_label} {json.dumps(shared)[-120:]}")
+    ctx.close()
+
+    # Keep screen on
+    ctx = browser.new_context(**PHONE, color_scheme="dark")
+    ctx.add_init_script(WAKE_PROBE)
+    page = ctx.new_page()
+    page.goto(BASE, wait_until="networkidle")
+    page.wait_for_timeout(300)
+    vis = page.is_visible("#watch-awake")
+    page.tap("#watch-awake")
+    page.wait_for_timeout(200)
+    on = page.evaluate("window.__wake.slice()")
+    page.reload(wait_until="networkidle")
+    page.wait_for_timeout(400)
+    kept = page.evaluate("window.__wake.slice()")
+    page.tap("#watch-awake")
+    page.wait_for_timeout(200)
+    off = page.evaluate("window.__wake.slice()")
+    check("watch: Keep screen on holds the screen awake, and is remembered", vis and on == ["on"] and kept == ["on"] and off == ["on", "off"], json.dumps([on, kept, off]))
+    ctx.close()
+
+    # The whole desk row opens its desk
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800}, color_scheme="dark")
+    ctx.route(HQ + "/**", lambda r: r.fulfill(status=200, content_type="text/html", body="<title>HQ</title>"))
+    page = ctx.new_page()
+    page.goto(BASE, wait_until="networkidle")
+    page.wait_for_timeout(300)
+    page.click("tr[data-desk=notes] td:last-child")
+    page.wait_for_url(HQ + "/?desk=notes", timeout=5000)
+    check("desks: clicking anywhere on a desk row opens that desk", page.url == HQ + "/?desk=notes", page.url)
+    ctx.close()
+
+    # Questions: the short links, listed where people can find them
+    keys = set(re.findall(r"'?([a-z0-9-]+)'?: (?:HQ|ROOMS|'/)", (SITE / "404.html").read_text()))
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800})
+    page = ctx.new_page()
+    page.goto(BASE + "#faq-links", wait_until="networkidle")
+    paths = page.evaluate("[...document.querySelectorAll('#faq-links a')].map((a) => new URL(a.href).pathname)")
+    ctx.close()
+    ctx = browser.new_context(**PHONE)
+    page = ctx.new_page()
+    page.goto(BASE + "#faq-links", wait_until="networkidle")
+    page.wait_for_timeout(200)
+    r = tall_enough(page, "#faq-links a", 44, 44)
+    check("phone: the short links in Questions are easy to tap", r["n"] >= 10 and not r["small"], json.dumps(r))
+    listed = [p.strip("/").split("/")[0] for p in paths]
+    check("questions: the short links are listed, and each one works", len(paths) >= 10 and all(k in keys for k in listed), json.dumps([p for p, k in zip(paths, listed) if k not in keys]))
+    ctx.close()
+
+
+def run4b(browser, BASE, OUT, check, SITE):
+    import os
+    w, h = png_size(SITE / "og-image.png")
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800})
+    page = ctx.new_page()
+    page.goto(BASE, wait_until="domcontentloaded")
+    alt = page.evaluate("document.querySelector('meta[property=\"og:image:alt\"]').content")
+    ctx.close()
+    check("link previews: show the watch, at 1200x630 and small enough for messaging apps",
+          (w, h) == (1200, 630) and os.path.getsize(SITE / "og-image.png") < 300_000 and "watch" in alt, f"{w}x{h}, {os.path.getsize(SITE / 'og-image.png')} bytes, alt: {alt[:60]}")
+
+
+def run4c(browser, BASE, OUT, check, SITE):
+    state = lambda page: page.evaluate("window.sphereSite.watchState()")
+    ctx = browser.new_context(**PHONE, color_scheme="dark")
+    ctx.add_init_script(PROBES)
+    page = ctx.new_page()
+    page.clock.install()
+    errs = []
+    page.on("pageerror", lambda e: errs.append(str(e)))
+    page.goto(BASE + "#timer-10", wait_until="networkidle")
+    page.wait_for_timeout(300)
+    page.tap("#watch-primary")
+    page.click("#extra-add summary")
+    page.fill("#extra-name", "Primer")
+    page.fill("#extra-min", "30")
+    page.click("#extra-start")
+    page.wait_for_timeout(300)
+    row = page.inner_text("#extra-list li").replace("\n", " ").replace("\t", " ")
+    st = state(page)
+    check("more timers: a named timer runs beside the main one", st["timer"]["running"] and len(st["extra"]) == 1 and row.startswith("Primer") and ("29:5" in row or "30:00" in row), row)
+    page.tap("#watch-primary")   # pause the main timer; only Primer runs on
+    page.clock.fast_forward("30:02")
+    page.wait_for_timeout(400)
+    toast = page.inner_text("#toast") if page.is_visible("#toast") else ""
+    row = page.inner_text("#extra-list li").replace("\n", " ").replace("\t", " ")
+    check("more timers: each one chimes and says its name when it ends", "Primer: time’s up." in toast and "Time’s up" in row and page.evaluate("window.__osc") > 0, f"{toast!r} / {row!r}")
+    page.click("#extra-list [data-remove]")
+    page.wait_for_timeout(150)
+    page.screenshot(path=str(OUT / "phone-more-timers.png"))
+    check("more timers: Clear removes a finished one", state(page)["extra"] == [] and not page.is_visible("#extra-list"))
+    check("more timers: no page errors", not errs, "; ".join(errs[:3]))
+    ctx.close()
+
+    ctx = browser.new_context(**PHONE, color_scheme="dark")
+    page = ctx.new_page()
+    page.goto(BASE, wait_until="networkidle")
+    phone = page.evaluate("[getComputedStyle(document.querySelector('.spider-phone')).display, getComputedStyle(document.querySelector('#bridge-panel .panel-actions')).display]")
+    ctx.close()
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800})
+    page = ctx.new_page()
+    page.goto(BASE, wait_until="networkidle")
+    desk = page.evaluate("[getComputedStyle(document.querySelector('.spider-phone')).display, getComputedStyle(document.querySelector('#bridge-panel .panel-actions')).display]")
+    ctx.close()
+    check("phone: the Spider panel shrinks to one line, since Spider is a desktop extension", phone == ["block", "none"] and desk[0] == "none" and desk[1] != "none", json.dumps([phone, desk]))
+
+
+def run5(browser, BASE, OUT, check, SITE):
+    # Battery saver: on a wrist with the screen held awake, an untouched page draws 20 times a second
+    ctx = browser.new_context(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True, reduced_motion="no-preference", color_scheme="dark")
+    ctx.add_init_script(WAKE_PROBE + "window.__frames = 0; const _cr = CanvasRenderingContext2D.prototype.clearRect; CanvasRenderingContext2D.prototype.clearRect = function () { window.__frames++; return _cr.apply(this, arguments); };")
+    page = ctx.new_page()
+    page.goto(BASE + "#stopwatch", wait_until="networkidle")
+    page.wait_for_timeout(300)
+    page.tap("#watch-primary")
+    fps = lambda: page.evaluate("new Promise((r) => { const a = window.__frames; setTimeout(() => r(window.__frames - a), 1000); })")
+    busy = fps()
+    page.wait_for_timeout(10500)
+    idle = fps()
+    page.keyboard.press("Shift")
+    back = fps()
+    page.tap("#watch-primary")
+    check("battery: with the screen held awake and nobody touching it, the watch draws 20 times a second", busy >= 40 and 12 <= idle <= 24 and back >= 40, f"{busy} -> {idle} -> {back} frames a second")
+    ctx.close()
+
+    # Back to automatic: Daylight Ops follows the device again
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800}, color_scheme="light")
+    page = ctx.new_page()
+    page.goto(BASE, wait_until="networkidle")
+    page.mouse.click(5, 300)
+    page.keyboard.press("t")
+    page.wait_for_timeout(150)
+    forced = page.get_attribute("html", "data-theme")
+    page.keyboard.press("/")
+    page.keyboard.type("match device")
+    page.wait_for_timeout(150)
+    page.keyboard.press("Enter")
+    page.wait_for_timeout(150)
+    stored = page.evaluate("localStorage.getItem('sphereTheme')")
+    page.reload(wait_until="networkidle")
+    after = page.get_attribute("html", "data-theme")
+    check("theme: the finder can hand Daylight Ops back to the device's setting", forced == "dark" and stored is None and after == "light", f"{forced} / {stored} / {after}")
+    page.mouse.click(5, 300)
+    page.keyboard.press("/")
+    page.keyboard.type("photos open")
+    page.wait_for_timeout(150)
+    first = page.inner_text("#cmd-list li:first-child")
+    check("finder: every word counts, in any order ('photos open' finds Open Photos)", first.startswith("Open Photos"), first)
+    ctx.close()
+
+
+def run5b(browser, BASE, OUT, check, SITE):
+    state = lambda page: page.evaluate("window.sphereSite.watchState()")
+    ctx = browser.new_context(**PHONE, color_scheme="dark")
+    ctx.add_init_script(PROBES)
+    laps = list(range(1000, 100000, 1000))[:99]
+    ctx.add_init_script("if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1'); localStorage.setItem('sphereWatch', JSON.stringify({mode: 'stopwatch', sw: {running: true, start: Date.now() - 100000, acc: 0, laps: %s}, tm: {}})); }" % json.dumps(laps))
+    page = ctx.new_page()
+    page.goto(BASE, wait_until="networkidle")
+    page.wait_for_timeout(300)
+    page.tap("#watch-secondary")
+    page.wait_for_timeout(120)
+    page.tap("#watch-secondary")
+    page.wait_for_timeout(150)
+    st = state(page)
+    top = page.evaluate("document.querySelector('#laps-body tr:not(#lap-live) th').textContent")
+    check("laps: past 99 laps, the numbers keep counting (Lap 101, not Lap 99)", st["stopwatch"]["lapCount"] == 101 and len(st["stopwatch"]["laps"]) == 99 and top == "Lap 101" and st["sub"].startswith("Lap 101"), f"{st['stopwatch']['lapCount']} {top} {st['sub']}")
+    page.tap("#watch-primary")
+    page.tap("#laps-copy")
+    page.wait_for_timeout(150)
+    copied = page.evaluate("window.__copied.slice(-1)[0] || ''").split("\n")[0]
+    today = page.evaluate("new Date().toLocaleDateString(undefined, {weekday: 'short', month: 'short', day: 'numeric'})")
+    check("laps: copied laps say the date and time they were taken", today in copied and " at " in copied, copied)
+    ctx.close()
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800})
+    page = ctx.new_page()
+    page.goto(BASE, wait_until="networkidle")
+    ph = page.get_attribute("#cmd-input", "placeholder")
+    sheet = page.evaluate("document.getElementById('keysheet').textContent")
+    check("finder: it says you can type a time like 10 min or until 5 pm", "10 min" in ph and "until 5 pm" in sheet, ph)
+    ctx.close()

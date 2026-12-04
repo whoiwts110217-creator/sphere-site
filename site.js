@@ -3,6 +3,8 @@
 // dashed hidden lines), runs the spin drive, and keeps the spin in step with
 // Spider 3.0 and other tabs. Rev E adds Daylight Ops, a home desk, last-opened
 // times, copy-link, a shortcut sheet, Let the sphere decide and spin stats.
+// Rev F turns the dial into a watch: analog face and hands, a digital display,
+// a stopwatch and a countdown timer.
 //
 // Contract with Spider (keep it): the <meta name="spider-sphere-site"> tag,
 // window.postMessage on channel "spider-sphere" (site sends hello/set, Spider
@@ -10,7 +12,7 @@
 // wins, spin.js byte-identical to spider/extension/lib/spin.js, and the
 // window.sphereSite API that Spider's tests call.
 
-import * as SP from './spin.js';
+import * as SP from './spin.js?v=115da1498d';
 
 // ------------------------------------------------------------------ constants
 const HQ = 'https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site';
@@ -20,7 +22,7 @@ const LOCAL = 'sphereSpin';
 const CALM_KEY = 'sphereCalmMode';
 const THEME_KEY = 'sphereTheme';
 const PREFS_KEY = 'sphereFrontDoor';
-const REVISION = 'E';
+const REVISION = 'F';
 const TAU = Math.PI * 2;
 const DEG = Math.PI / 180;
 
@@ -89,9 +91,17 @@ let calm = (() => {
 
 // ------------------------------------------------------------------ toast and announcements
 let toastTimer = null;
-function toast(text, ms = 2800) {
+function toast(text, ms = 2800, action = null) {
   const el = $('#toast');
   el.textContent = text;
+  if (action) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'toast-action';
+    b.textContent = action.label;
+    b.addEventListener('click', () => { clearTimeout(toastTimer); el.hidden = true; action.run(); });
+    el.append(b);
+  }
   el.hidden = false;
   el.classList.remove('is-hiding');
   clearTimeout(toastTimer);
@@ -357,12 +367,24 @@ function toggleTheme() {
   toast(theme === 'light' ? 'Daylight Ops on.' : 'Night ops on.');
 }
 $('#theme-toggle').addEventListener('click', toggleTheme);
+// Back to automatic: forget the choice, so Daylight Ops follows the device's own light or dark setting again.
+function followDeviceTheme() {
+  try { localStorage.removeItem(THEME_KEY); } catch (e) { /* private mode */ }
+  applyTheme(lightQuery.matches ? 'light' : 'dark', false);
+  toast('Daylight Ops now follows this device’s setting.');
+}
 lightQuery.addEventListener?.('change', (e) => { if (!storedTheme()) applyTheme(e.matches ? 'light' : 'dark', false); });
+window.addEventListener('storage', (e) => {
+  if (e.key === THEME_KEY && (e.newValue === 'light' || e.newValue === 'dark')) applyTheme(e.newValue, false);
+  if (e.key === THEME_KEY && e.newValue === null) applyTheme(lightQuery.matches ? 'light' : 'dark', false);
+  if (e.key === CALM_KEY && e.newValue != null) { calm = e.newValue === '1' || e.newValue === 'true'; renderCalm(); wake(); }
+});
 
 // ------------------------------------------------------------------ sphere geometry
 const canvas = $('#globe');
 const ctx = canvas.getContext('2d');
 const RING_K = 1.36;      // graduated ring radius, in sphere radii
+const SHOW_RING_NUMERALS = false;   // Rev F: the watch's hour batons own the edge of the dial
 const ORBIT_K = 1.17;     // construction orbit
 const HOME = { yaw: -4 * DEG, pitch: 0.36 };
 const DRIFT = (0.6 * TAU) / 60000;   // idle drift: 0.6 turns a minute, in radians per ms
@@ -573,6 +595,7 @@ function draw(now) {
   const lw = Math.max(1, 1.1 * sf);
   ctx.clearRect(0, 0, W, H);
 
+  drawDialFace(cx, cy);
   drawStars(now, cx, cy, R);
   drawShootingStar(now);
 
@@ -654,7 +677,7 @@ function draw(now) {
     ctx.stroke();
     // Numbers near the index mark are left out: the reading there says it
     const fromIndex = Math.abs(((((t.lon - yawDeg) % 360) + 540) % 360) - 180);
-    if (t.major && front && fromIndex > 20 && (!smallDial || t.lon % 60 === 0)) {
+    if (SHOW_RING_NUMERALS && t.major && front && fromIndex > 20 && (!smallDial || t.lon % 60 === 0)) {
       const lx = cx + qb[0] * R, ly = cy - qb[1] * R;
       const dx = lx - cx, dy = ly - cy, d = Math.hypot(dx, dy) || 1;
       const off = numSize * 0.95;
@@ -683,6 +706,8 @@ function draw(now) {
     ctx.fillRect(cx - plateW / 2, ry - plateH / 2, plateW, plateH);
     drawDigitsCentered(String(readingDeg()).padStart(3, '0') + '°', cx, ry + 1, readSize, PAL.accent);
   }
+
+  drawLcd(now, cx, cy);
 
   // Desks: numbered balloons with leader lines, hidden ones dashed
   const balloonR = Math.max(11, 13.5 * sf);
@@ -813,6 +838,950 @@ function draw(now) {
     ctx.globalAlpha = 1;
   });
   ctx.globalAlpha = 1;
+  drawHands(cx, cy);
+}
+
+// ------------------------------------------------------------------ the watch: local time, stopwatch and countdown in the dial square
+// The face, hands and digital display are drawn on the sphere canvas (hands on top, like a real watch).
+// The four corner pushers are buttons. Times come from Date.now(), so a reload or a locked phone
+// doesn't lose a running stopwatch or timer.
+const WATCH_KEY = 'sphereWatch';
+const WATCH_MODES = ['time', 'stopwatch', 'timer'];
+const MIN = 60000;
+const TIMER_STEPS = [30000, MIN, 2 * MIN, 3 * MIN, 5 * MIN, 10 * MIN, 15 * MIN, 20 * MIN, 25 * MIN, 30 * MIN, 45 * MIN, 60 * MIN, 90 * MIN, 120 * MIN];
+const TIMER_MAX = 24 * 60 * MIN;   // a typed timer can run up to a day
+function readWatch(w) {
+  w = w && typeof w === 'object' ? w : {};
+  const num = (v, d) => (Number.isFinite(Number(v)) ? Number(v) : d);
+  const sw = w.sw || {}, tm = w.tm || {};
+  const rawSet = num(tm.set, 0);
+  const set = rawSet >= 1000 && rawSet <= TIMER_MAX ? Math.round(rawSet / 1000) * 1000 : 5 * MIN;
+  const swStart = num(sw.start, 0);
+  const tmEnd = num(tm.end, 0);
+  return {
+    mode: WATCH_MODES.includes(w.mode) ? w.mode : 'time',
+    sw: {
+      running: !!sw.running && swStart > 0,
+      start: swStart,
+      acc: Math.max(0, num(sw.acc, 0)),
+      laps: Array.isArray(sw.laps) ? sw.laps.filter((x) => Number.isFinite(x) && x >= 0).slice(-99) : [],
+      lapBase: Math.max(0, Math.floor(num(sw.lapBase, 0))),   // laps dropped off the front of the list (past 99)
+      lapPrev: Math.max(0, num(sw.lapPrev, 0)),               // the total at the last dropped lap
+    },
+    tm: {
+      set,
+      running: !!tm.running && tmEnd > 0,
+      end: tmEnd,
+      left: clamp(num(tm.left, set), 0, TIMER_MAX),
+      done: !!tm.done,
+      label: tm.label === 'Focus' || tm.label === 'Break' ? tm.label : '',
+    },
+    sound: w.sound !== false,
+    h24: typeof w.h24 === 'boolean' ? w.h24 : null,
+    notify: w.notify === true,
+    awake: w.awake === true,
+    extra: Array.isArray(w.extra) ? w.extra.filter((x) => x && Number.isFinite(x.end) && Number.isFinite(x.set)).slice(0, 6)
+      .map((x) => ({ id: String(x.id || Math.random().toString(36).slice(2, 8)), name: String(x.name || '').slice(0, 24), set: x.set, end: x.end, done: !!x.done })) : [],
+    recent: Array.isArray(w.recent) ? w.recent.filter((x) => Number.isFinite(x) && x >= 1000 && x <= TIMER_MAX).slice(0, 3) : [],
+    focus: w.focus && w.focus.day === todayKey() ? { day: w.focus.day, n: Math.max(0, Math.floor(num(w.focus.n, 0))) } : { day: todayKey(), n: 0 },
+  };
+}
+const watch = readWatch(load(WATCH_KEY, null));
+let watchAngles = { hourDeg: 0, minuteDeg: 0, secondDeg: 0 };
+let watchTimer = 0;
+let audioCtx = null;
+let wakeLock = null;
+const baseTitle = document.title;
+
+function saveWatch() { save(WATCH_KEY, watch); }
+function swElapsed(now = Date.now()) { return watch.sw.acc + (watch.sw.running ? Math.max(0, now - watch.sw.start) : 0); }
+function tmLeft(now = Date.now()) { return watch.tm.running ? Math.max(0, watch.tm.end - now) : watch.tm.left; }
+function tmIdle() { return !watch.tm.running && !watch.tm.done && watch.tm.left === watch.tm.set; }
+
+const two = (n) => String(n).padStart(2, '0');
+function fmtDur(ms, hundredths) {
+  ms = Math.max(0, ms);
+  const h = Math.floor(ms / 3600000), m = Math.floor(ms / 60000) % 60, s = Math.floor(ms / 1000) % 60;
+  let out = h ? `${h}:${two(m)}:${two(s)}` : `${two(m)}:${two(s)}`;
+  if (hundredths) out += '.' + two(Math.floor(ms / 10) % 100);
+  return out;
+}
+const countdown = (ms) => fmtDur(Math.ceil(ms / 1000) * 1000, false);
+function makeTimeFmt() {
+  const o = { hour: 'numeric', minute: '2-digit', second: '2-digit' };
+  if (typeof watch.h24 === 'boolean') o.hourCycle = watch.h24 ? 'h23' : 'h12';
+  return new Intl.DateTimeFormat(undefined, o);
+}
+let timeFmt = makeTimeFmt();
+// Whether the display shows 24-hour time: the choice made here, or this device's own habit.
+function clock24() {
+  if (typeof watch.h24 === 'boolean') return watch.h24;
+  return /h2[34]/.test(new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions().hourCycle || '');
+}
+const dateFmt = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+function clockParts(d) {
+  let main = '', period = '';
+  for (const p of timeFmt.formatToParts(d)) {
+    if (p.type === 'dayPeriod') period = p.value.trim(); else main += p.value;
+  }
+  return { main: main.trim(), period };
+}
+
+// What the digital display shows right now: a big line, an optional AM/PM, and a small line.
+function watchLines(now = Date.now()) {
+  if (watch.mode === 'stopwatch') {
+    const laps = watch.sw.laps;
+    const n = laps.length;
+    const sub = n ? `Lap ${watch.sw.lapBase + n}  ${fmtDur(laps[n - 1] - (n > 1 ? laps[n - 2] : watch.sw.lapPrev), true)}` : 'Stopwatch';
+    return { main: fmtDur(swElapsed(now), true), period: '', sub };
+  }
+  if (watch.mode === 'timer') {
+    const name = watch.tm.label || 'Timer';
+    if (watch.tm.done) return { main: 'Time’s up', period: '', sub: `${name} ${countdown(watch.tm.set)}` };
+    const left = tmLeft(now);
+    const sub = watch.tm.running ? `${name} running` : (left < watch.tm.set ? `${name} paused` : name);
+    return { main: countdown(left), period: '', sub };
+  }
+  const d = new Date(now);
+  const c = clockParts(d);
+  return { main: c.main, period: c.period, sub: dateFmt.format(d) };
+}
+
+// Sound: three short beeps, three times. Browsers only allow it after a tap, so a pusher primes it.
+function primeAudio() {
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    audioCtx = audioCtx || new AC();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+  } catch (e) { audioCtx = null; }
+}
+function chime() {
+  if (!audioCtx || !watch.sound) return;
+  try {
+    const t0 = audioCtx.currentTime + 0.05;
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) {
+      const at = t0 + i * 1.1 + j * 0.2;
+      const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = 1046.5;
+      gain.gain.setValueAtTime(0.0001, at);
+      gain.gain.exponentialRampToValueAtTime(0.28, at + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.13);
+      osc.connect(gain).connect(audioCtx.destination);
+      osc.start(at);
+      osc.stop(at + 0.15);
+    }
+  } catch (e) { /* no sound, the display still says it */ }
+}
+
+// Keep the screen awake while a stopwatch or timer runs, so a phone on the wrist doesn't sleep.
+async function syncWakeLock() {
+  const want = (watch.sw.running || watch.tm.running || watch.awake || extrasRunning()) && !document.hidden && 'wakeLock' in navigator;
+  try {
+    if (want && !wakeLock) {
+      const lock = await navigator.wakeLock.request('screen');
+      wakeLock = lock;
+      lock.addEventListener?.('release', () => { if (wakeLock === lock) wakeLock = null; });
+    } else if (!want && wakeLock) {
+      const lock = wakeLock;
+      wakeLock = null;
+      await lock.release();
+    }
+  } catch (e) { wakeLock = null; }
+}
+
+function finishTimer(sound) {
+  watch.tm.running = false;
+  watch.tm.left = 0;
+  watch.tm.done = true;
+  saveWatch();
+  if (sound) chime();
+  navigator.vibrate?.([220, 120, 220, 120, 220]);
+  document.title = `Time’s up: ${baseTitle}`;
+  const label = watch.tm.label;
+  if (watch.mode === 'time') { watch.mode = 'timer'; saveWatch(); }   // show Time's up instead of the clock
+  if (sound && label === 'Focus') {
+    if (watch.focus.day !== todayKey()) watch.focus = { day: todayKey(), n: 0 };
+    watch.focus.n += 1;
+    saveWatch();
+  }
+  if (sound) toast(label === 'Focus' ? 'Focus session done. Take a break?' : label === 'Break' ? 'Break over.' : 'Time’s up.', 5000);
+  if (sound) { notifyDone(label); ringOn(); }
+  announce(label === 'Focus' ? 'Focus session done. Time for a break.' : 'Timer done. Time’s up.');
+  renderWatch();
+  syncWakeLock();
+}
+// With "Alert in other tabs" on, a finished timer also shows a system notification while you're elsewhere.
+function notifyDone(label) {
+  if (!watch.notify || !document.hidden || typeof Notification !== 'function' || Notification.permission !== 'granted') return;
+  try {
+    new Notification(label === 'Focus' ? 'Focus session done' : label === 'Break' ? 'Break over' : 'Time’s up', {
+      body: `Your ${countdown(watch.tm.set)} ${(label || 'timer').toLowerCase()} on SPHERE is done.`,
+      tag: 'sphere-timer',
+      icon: 'icon-192.png',
+    });
+  } catch (e) { /* some browsers only notify from an installed app */ }
+}
+// A finished timer keeps chiming every 5 seconds until you touch the page or press a key, for up to a minute.
+let ringTimer = 0;
+function ringOn() {
+  ringOff();
+  const started = Date.now();
+  ringTimer = setInterval(() => {
+    if (!watch.tm.done || Date.now() - started > 60000) ringOff(); else chime();
+  }, 5000);
+}
+function ringOff() { clearInterval(ringTimer); ringTimer = 0; }
+['pointerdown', 'keydown'].forEach((t) => document.addEventListener(t, () => { if (ringTimer) ringOff(); }, true));
+// More timers: a few named ones that run beside the main timer, each with its own end.
+function extrasRunning() { return watch.extra.some((x) => !x.done); }
+function checkExtras(sound = true) {
+  const now = Date.now();
+  let changed = false;
+  watch.extra.forEach((x) => {
+    if (x.done || now < x.end) return;
+    x.done = true;
+    changed = true;
+    if (!sound) return;
+    chime();
+    const name = x.name || `${countdown(x.set)} timer`;
+    toast(`${name}: time’s up.`, 6000);
+    announce(`${name}: time’s up.`);
+    if (watch.notify && document.hidden && typeof Notification === 'function' && Notification.permission === 'granted') {
+      try { new Notification(`${name}: time’s up`, { tag: `sphere-${x.id}`, icon: 'icon-192.png' }); } catch (e) { /* ok */ }
+    }
+  });
+  if (changed) { saveWatch(); renderWatch(); syncWakeLock(); }
+}
+function renderExtras(now = Date.now()) {
+  const list = $('#extra-list');
+  list.hidden = !watch.extra.length;
+  const key = watch.extra.map((x) => `${x.id}:${x.done}`).join(',');
+  if (list.dataset.key !== key) {
+    list.dataset.key = key;
+    list.replaceChildren(...watch.extra.map((x) => {
+      const li = document.createElement('li');
+      li.className = 'extra' + (x.done ? ' is-done' : '');
+      li.dataset.id = x.id;
+      const name = document.createElement('span');
+      name.className = 'x-name';
+      name.textContent = x.name || `${countdown(x.set)} timer`;
+      const left = document.createElement('span');
+      left.className = 'x-left';
+      const rm = document.createElement('button');
+      rm.type = 'button';
+      rm.className = 'btn btn-text';
+      rm.dataset.remove = x.id;
+      rm.textContent = x.done ? 'Clear' : 'Cancel';
+      rm.setAttribute('aria-label', `${x.done ? 'Clear' : 'Cancel'} ${name.textContent}`);
+      li.append(name, left, rm);
+      return li;
+    }));
+  }
+  $$('.extra', list).forEach((li) => {
+    const x = watch.extra.find((e) => e.id === li.dataset.id);
+    if (x) li.querySelector('.x-left').textContent = x.done ? 'Time’s up' : countdown(Math.max(0, x.end - now));
+  });
+}
+function checkTimer(sound = true) {
+  if (watch.tm.running && Date.now() >= watch.tm.end) finishTimer(sound);
+}
+function clearDone() {
+  if (!watch.tm.done) return;
+  watch.tm.done = false;
+  document.title = baseTitle;
+}
+// A running timer shows its countdown in the tab title, so it can be read from another tab.
+function updateTitle(now = Date.now()) {
+  if (watch.tm.done) return;
+  const t = watch.tm.running ? `${countdown(tmLeft(now))} left · ${baseTitle}`
+    : watch.sw.running ? `Stopwatch ${fmtDur(swElapsed(now), false)} · ${baseTitle}` : baseTitle;
+  if (document.title !== t) document.title = t;
+  renderMastWatch(now);
+}
+// Scrolled away from the dial, the masthead shows the running stopwatch or timer; a tap brings the watch back.
+function renderMastWatch(now = Date.now()) {
+  const btn = $('#mast-watch');
+  const timerFirst = watch.tm.running && (watch.mode !== 'stopwatch' || !watch.sw.running);
+  const show = !onScreen && (watch.tm.running || watch.sw.running || watch.tm.done);
+  btn.hidden = !show;
+  if (!show) return;
+  const text = watch.tm.done ? 'Time’s up' : timerFirst ? countdown(tmLeft(now)) : fmtDur(swElapsed(now), false);
+  const what = watch.tm.done ? 'Timer done' : timerFirst ? `${watch.tm.label || 'Timer'}, ${text} left` : `Stopwatch at ${text}`;
+  if ($('#mast-watch-text').textContent !== text) $('#mast-watch-text').textContent = text;
+  btn.setAttribute('aria-label', `${what}. Back to the watch.`);
+}
+
+const ICONS = {
+  time: '<circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/>',
+  stopwatch: '<circle cx="12" cy="13.5" r="7"/><path d="M12 13.5V10M10 3h4M12 3v3.5M18 6.5l1.5-1.5"/>',
+  timer: '<path d="M7 3h10M7 21h10M8 3v3.5L12 12l-4 5.5V21M16 3v3.5L12 12l4 5.5V21"/>',
+  play: '<path d="M8.5 5.5v13l10-6.5z" fill="currentColor" stroke="none"/>',
+  pause: '<path d="M9 5.5v13M15 5.5v13" stroke-width="3"/>',
+  stop: '<rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor" stroke="none"/>',
+  lap: '<path d="M6.5 21V4M6.5 4.5h11l-2.5 4 2.5 4h-11"/>',
+  reset: '<path d="M5.5 12a6.5 6.5 0 1 0 2-4.7"/><path d="M4.5 4v4.5H9"/>',
+  minus: '<path d="M6 12h12"/>',
+  plus: '<path d="M12 6v12M6 12h12"/>',
+};
+const MODE_NAMES = { time: 'Time', stopwatch: 'Stopwatch', timer: 'Timer' };
+function setPusher(btn, show, icon, label, opts = {}) {
+  btn.hidden = !show;
+  if (!show) return;
+  if (btn.dataset.icon !== icon) {
+    btn.innerHTML = `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${ICONS[icon]}</svg>`;
+    btn.dataset.icon = icon;
+  }
+  btn.setAttribute('aria-label', label);
+  btn.dataset.tip = opts.tip || label;
+  btn.classList.toggle('is-go', !!opts.go);
+  btn.classList.toggle('is-hot', !!opts.hot);
+}
+
+const watchEl = $('#watch');
+const wMode = $('#watch-mode'), wPrimary = $('#watch-primary'), wSecondary = $('#watch-secondary'), wAdjust = $('#watch-adjust');
+function renderWatch() {
+  const mode = watch.mode;
+  const next = WATCH_MODES[(WATCH_MODES.indexOf(mode) + 1) % WATCH_MODES.length];
+  watchEl.dataset.mode = mode;
+  setPusher(wMode, true, mode, `Watch mode: ${MODE_NAMES[mode]}. Press for ${MODE_NAMES[next].toLowerCase()}.`, { tip: `${MODE_NAMES[mode]} (next: ${MODE_NAMES[next].toLowerCase()})` });
+  if (mode === 'stopwatch') {
+    const sw = watch.sw, hasTime = swElapsed() > 0;
+    setPusher(wPrimary, true, sw.running ? 'stop' : 'play', sw.running ? 'Stop the stopwatch' : (hasTime ? 'Resume the stopwatch' : 'Start the stopwatch'), { go: !sw.running, hot: sw.running, tip: sw.running ? 'Stop' : (hasTime ? 'Resume' : 'Start') });
+    setPusher(wSecondary, sw.running || hasTime, sw.running ? 'lap' : 'reset', sw.running ? 'Record a lap' : 'Reset the stopwatch', { tip: sw.running ? 'Lap' : 'Reset' });
+    setPusher(wAdjust, false);
+  } else if (mode === 'timer') {
+    const tm = watch.tm, idle = tmIdle();
+    const primaryIcon = tm.running ? 'pause' : 'play';
+    const primaryLabel = tm.done ? 'Start the timer again' : tm.running ? 'Pause the timer' : (idle ? `Start a ${countdown(tm.set)} timer` : 'Resume the timer');
+    setPusher(wPrimary, true, primaryIcon, primaryLabel, { go: !tm.running, hot: tm.running, tip: tm.done ? 'Again' : tm.running ? 'Pause' : (idle ? 'Start' : 'Resume') });
+    if (idle) {
+      setPusher(wSecondary, true, 'minus', 'Shorter timer', { tip: 'Shorter' });
+      setPusher(wAdjust, true, 'plus', 'Longer timer', { tip: 'Longer' });
+      wSecondary.disabled = tm.set <= TIMER_STEPS[0];
+      wAdjust.disabled = tm.set >= TIMER_STEPS[TIMER_STEPS.length - 1];
+    } else {
+      setPusher(wSecondary, true, 'reset', 'Reset the timer', { tip: 'Reset' });
+      setPusher(wAdjust, false);
+      wSecondary.disabled = false;
+    }
+  } else {
+    setPusher(wPrimary, false);
+    setPusher(wSecondary, false);
+    setPusher(wAdjust, false);
+  }
+  if (mode !== 'timer') { wSecondary.disabled = false; wAdjust.disabled = false; }
+  renderWatchPanel();
+  updateTitle();
+  updateWatchReadout();
+  wake();
+}
+function updateWatchReadout(now = Date.now()) {
+  const l = watchLines(now);
+  $('#watch-readout').textContent = `${MODE_NAMES[watch.mode]}: ${l.main}${l.period ? ' ' + l.period : ''}, ${l.sub}`;
+}
+
+function scheduleWatch() {
+  clearTimeout(watchTimer);
+  const now = Date.now();
+  const fast = watch.mode === 'stopwatch' && watch.sw.running;
+  let delay = fast ? 100 : 1000 - (now % 1000) + 8;
+  // A running timer also wakes up on its own second marks, so it ends on the dot, not up to a second late.
+  if (watch.tm.running) delay = Math.min(delay, ((watch.tm.end - now) % 1000 || 1000) + 4);
+  watchTimer = setTimeout(watchTick, Math.max(4, delay));
+}
+function watchTick() {
+  checkTimer();
+  checkExtras();
+  if (watch.mode === 'timer' && watch.extra.length) renderExtras();
+  updateTitle();
+  updateWatchReadout();
+  if (watch.mode === 'stopwatch') renderLiveLap();
+  if (!motionOK()) wake();   // with motion on, the sphere loop already redraws every frame
+  scheduleWatch();
+}
+
+// Minus and plus step through the presets; from a typed length they go to the nearest preset.
+function stepTimer(dir) {
+  if (!tmIdle()) return;
+  const cur = watch.tm.set;
+  const next = dir > 0
+    ? (TIMER_STEPS.find((x) => x > cur) ?? TIMER_STEPS[TIMER_STEPS.length - 1])
+    : ([...TIMER_STEPS].reverse().find((x) => x < cur) ?? TIMER_STEPS[0]);
+  setTimerLength(next);
+}
+function setTimerLength(ms, label = '') {
+  clearDone();
+  watch.tm.label = label;
+  watch.tm.set = clamp(Math.round(ms / 1000) * 1000, 1000, TIMER_MAX);
+  watch.tm.left = watch.tm.set;
+  watch.tm.running = false;
+  saveWatch();
+  renderWatch();
+  scheduleWatch();
+  syncWakeLock();
+}
+function startTimerFor(ms, opts = {}) {
+  primeAudio();
+  ms = clamp(Math.round(ms / 1000) * 1000, 1000, TIMER_MAX);
+  clearDone();
+  watch.mode = 'timer';
+  watch.tm.label = opts.label || '';
+  if (opts.remember && !opts.label) watch.recent = [ms, ...watch.recent.filter((x) => x !== ms)].slice(0, 3);
+  watch.tm.set = ms;
+  watch.tm.left = ms;
+  watch.tm.end = Date.now() + ms;
+  watch.tm.running = true;
+  saveWatch();
+  renderWatch();
+  scheduleWatch();
+  syncWakeLock();
+  announce(`${opts.label || 'Timer'} running: ${countdown(ms)}.`);
+}
+function addMinute() {
+  primeAudio();
+  const tm = watch.tm, now = Date.now();
+  if (tm.done) { clearDone(); tm.left = MIN; tm.end = now + MIN; tm.running = true; }
+  else if (tm.running) tm.end = Math.min(tm.end + MIN, now + TIMER_MAX);
+  else tm.left = Math.min(tm.left + MIN, TIMER_MAX);
+  saveWatch();
+  renderWatch();
+  scheduleWatch();
+  syncWakeLock();
+  announce(`Added a minute. ${countdown(tmLeft())} left.`);
+}
+
+function setWatchMode(next) {
+  if (!WATCH_MODES.includes(next) || watch.mode === next) return false;
+  watch.mode = next;
+  saveWatch();
+  renderWatch();
+  scheduleWatch();
+  announce(`${MODE_NAMES[next]} mode.`);
+  return true;
+}
+function cycleWatchMode() {
+  primeAudio();
+  setWatchMode(WATCH_MODES[(WATCH_MODES.indexOf(watch.mode) + 1) % WATCH_MODES.length]);
+}
+function watchPrimary() {
+  primeAudio();
+  const now = Date.now();
+  if (watch.mode === 'stopwatch') {
+    const sw = watch.sw;
+    if (sw.running) { sw.acc = swElapsed(now); sw.running = false; announce(`Stopwatch stopped at ${fmtDur(sw.acc, true)}.`); }
+    else { sw.start = now; sw.running = true; announce('Stopwatch running.'); }
+  } else if (watch.mode === 'timer') {
+    const tm = watch.tm;
+    if (tm.running) { tm.left = tmLeft(now); tm.running = false; announce(`Timer paused with ${countdown(tm.left)} left.`); }
+    else {
+      if (tm.done || tm.left <= 0) { clearDone(); tm.left = tm.set; }
+      tm.end = now + tm.left;
+      tm.running = true;
+      announce(`Timer running: ${countdown(tm.left)}.`);
+    }
+  }
+  saveWatch();
+  renderWatch();
+  scheduleWatch();
+  syncWakeLock();
+}
+function watchSecondary() {
+  primeAudio();
+  if (watch.mode === 'stopwatch') {
+    const sw = watch.sw;
+    if (sw.running) {
+      sw.laps.push(swElapsed());
+      if (sw.laps.length > 99) { sw.lapPrev = sw.laps.shift(); sw.lapBase += 1; }
+      announce(`Lap ${sw.lapBase + sw.laps.length}.`);
+    } else {
+      const was = { acc: sw.acc, laps: sw.laps.slice(), lapBase: sw.lapBase, lapPrev: sw.lapPrev };
+      sw.acc = 0; sw.laps = []; sw.lapBase = 0; sw.lapPrev = 0;
+      announce('Stopwatch reset.');
+      if (was.acc > 0) toast('Stopwatch reset.', 6000, { label: 'Undo', run: () => undoReset(() => { Object.assign(watch.sw, { running: false }, was); }, 'Stopwatch back.') });
+    }
+  } else if (watch.mode === 'timer') {
+    if (tmIdle()) { stepTimer(-1); return; }
+    const was = Object.assign({}, watch.tm, { left: tmLeft() });
+    clearDone();
+    watch.tm.running = false;
+    watch.tm.left = watch.tm.set;
+    announce(`Timer reset to ${countdown(watch.tm.set)}.`);
+    if (!was.done) toast(`Timer reset to ${countdown(watch.tm.set)}.`, 6000, { label: 'Undo', run: () => undoReset(() => {
+      if (was.running && was.end > Date.now()) Object.assign(watch.tm, { running: true, end: was.end, left: was.left, label: was.label });
+      else Object.assign(watch.tm, { running: false, left: was.left, label: was.label });
+    }, 'Timer back.') });
+  }
+  saveWatch();
+  renderWatch();
+  scheduleWatch();
+  syncWakeLock();
+}
+function undoReset(restore, said) {
+  restore();
+  saveWatch();
+  renderWatch();
+  scheduleWatch();
+  syncWakeLock();
+  announce(said);
+}
+wMode.addEventListener('click', cycleWatchMode);
+wPrimary.addEventListener('click', watchPrimary);
+wSecondary.addEventListener('click', watchSecondary);
+wAdjust.addEventListener('click', () => { primeAudio(); stepTimer(1); });
+
+// --- the watch panel under the dial: laps, a typed timer, and the watch's own settings
+function lapSplits() {
+  const l = watch.sw.laps;
+  return l.map((t, i) => t - (i ? l[i - 1] : watch.sw.lapPrev));
+}
+function renderLaps() {
+  const laps = watch.sw.laps;
+  $('#laps-wrap').hidden = !laps.length;
+  $('#laps-empty').hidden = !!laps.length;
+  $('#laps-copy').hidden = !laps.length;
+  const body = $('#laps-body');
+  const key = laps.join(',');
+  if (body.dataset.key === key) { renderLiveLap(); return; }
+  body.dataset.key = key;
+  const splits = lapSplits();
+  let fast = -1, slow = -1;
+  if (splits.length >= 3) { fast = splits.indexOf(Math.min(...splits)); slow = splits.indexOf(Math.max(...splits)); }
+  const rows = splits.map((split, i) => {
+    const tr = document.createElement('tr');
+    const th = document.createElement('th');
+    th.scope = 'row';
+    th.textContent = `Lap ${watch.sw.lapBase + i + 1}`;
+    const td = document.createElement('td');
+    if (i === fast || i === slow) {
+      const tag = document.createElement('span');
+      tag.className = `lap-tag ${i === fast ? 'is-fast' : 'is-slow'}`;
+      tag.textContent = i === fast ? 'Fastest' : 'Slowest';
+      td.append(tag);
+    }
+    td.append(fmtDur(split, true));
+    const total = document.createElement('td');
+    total.textContent = fmtDur(laps[i], true);
+    tr.append(th, td, total);
+    return tr;
+  });
+  body.replaceChildren(...rows.reverse());
+  renderLiveLap();
+}
+// While the stopwatch runs, the top row is the lap in progress, counting up.
+function renderLiveLap() {
+  const body = $('#laps-body');
+  let live = $('#lap-live');
+  const show = watch.mode === 'stopwatch' && watch.sw.running && watch.sw.laps.length > 0;
+  if (!show) { live?.remove(); return; }
+  if (!live) {
+    live = document.createElement('tr');
+    live.id = 'lap-live';
+    live.className = 'lap-live';
+    live.append(document.createElement('th'), document.createElement('td'), document.createElement('td'));
+    live.firstChild.scope = 'row';
+  }
+  if (body.firstChild !== live) body.prepend(live);
+  const laps = watch.sw.laps, now = swElapsed();
+  live.children[0].textContent = `Lap ${watch.sw.lapBase + laps.length + 1}`;
+  live.children[1].textContent = fmtDur(now - laps[laps.length - 1], true);
+  live.children[2].textContent = fmtDur(now, true);
+}
+function lapsText() {
+  const laps = watch.sw.laps, splits = lapSplits();
+  const d = new Date();
+  const at = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hourCycle: clock24() ? 'h23' : 'h12' });
+  const lines = [`Stopwatch ${fmtDur(swElapsed(), true)}, ${dateFmt.format(d)} at ${at}`];
+  splits.forEach((x, i) => lines.push(`Lap ${watch.sw.lapBase + i + 1}  ${fmtDur(x, true)}  (total ${fmtDur(laps[i], true)})`));
+  return lines.join('\n');
+}
+function renderTimerPart() {
+  const tm = watch.tm;
+  $('#timer-set').hidden = tm.running;
+  $('#timer-run').hidden = !(tm.running || tm.done || !tmIdle());
+  $('#timer-break').hidden = !(tm.done && tm.label === 'Focus');
+  const quick = $('#timer-quick');
+  quick.hidden = tm.running;
+  const key = watch.recent.join(',');
+  if (quick.dataset.key !== key) {
+    quick.dataset.key = key;
+    $$('[data-recent]', quick).forEach((b) => b.remove());
+    watch.recent.forEach((ms) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'chip chip-small';
+      b.dataset.recent = '1';
+      b.dataset.quickMs = String(ms);
+      b.textContent = countdown(ms);
+      b.setAttribute('aria-label', `Start a ${countdown(ms)} timer`);
+      quick.append(b);
+    });
+  }
+  const ends = $('#timer-ends');
+  ends.hidden = !tm.running;
+  if (tm.running) ends.textContent = `Ends at ${new Date(tm.end).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hourCycle: clock24() ? 'h23' : 'h12' })}.`;
+  renderExtras();
+  const fc = $('#focus-count');
+  const n = watch.focus.day === todayKey() ? watch.focus.n : 0;
+  fc.hidden = !n;
+  fc.textContent = n === 1 ? 'One focus session today.' : `${n} focus sessions today.`;
+  const min = $('#timer-min'), sec = $('#timer-sec');
+  if (document.activeElement !== min && document.activeElement !== sec) {
+    min.value = String(Math.floor(tm.set / MIN));
+    sec.value = String(Math.floor(tm.set / 1000) % 60);
+  }
+}
+function renderWatchPanel() {
+  const mode = watch.mode;
+  $('#wp-laps').hidden = mode !== 'stopwatch';
+  $('#wp-timer').hidden = mode !== 'timer';
+  if (mode === 'stopwatch') renderLaps();
+  if (mode === 'timer') renderTimerPart();
+  $('#watch-sound').setAttribute('aria-pressed', String(watch.sound));
+  $('#watch-24h').setAttribute('aria-pressed', String(clock24()));
+  $('#watch-awake').setAttribute('aria-pressed', String(watch.awake));
+  $('#watch-notify').setAttribute('aria-pressed', String(watch.notify && typeof Notification === 'function' && Notification.permission === 'granted'));
+}
+// Phones with a share sheet share laps and desk links; everything else copies them.
+const canShare = () => typeof navigator.share === 'function' && coarsePointer.matches;
+function shareOrCopy(data, copied, failText) {
+  const copy = () => {
+    const fail = () => toast(failText, 6000);
+    try { navigator.clipboard.writeText(data.url || data.text).then(() => toast(copied), fail); } catch (e) { fail(); }
+  };
+  if (!canShare()) { copy(); return; }
+  navigator.share(data).catch((e) => { if (!e || e.name !== 'AbortError') copy(); });
+}
+$('#laps-copy').textContent = canShare() ? 'Share laps' : 'Copy laps';
+$('#laps-copy').addEventListener('click', () => {
+  const n = watch.sw.laps.length;
+  shareOrCopy({ title: 'Laps', text: lapsText() }, n === 1 ? '1 lap copied.' : `${n} laps copied.`, 'Couldn’t copy the laps in this browser.');
+});
+$('#timer-set').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const m = Math.floor(Number($('#timer-min').value) || 0), sec = Math.floor(Number($('#timer-sec').value) || 0);
+  const ms = (Math.max(0, m) * 60 + Math.max(0, sec)) * 1000;
+  if (ms < 1000) { toast('Type a time of at least one second.'); $('#timer-min').focus(); return; }
+  if (ms > TIMER_MAX) { toast('The timer goes up to 24 hours.'); $('#timer-min').focus(); return; }
+  document.activeElement?.blur?.();
+  startTimerFor(ms, { remember: true });
+});
+$('#timer-plus').addEventListener('click', addMinute);
+$('#extra-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  primeAudio();
+  const min = Math.floor(Number($('#extra-min').value) || 0);
+  if (min < 1 || min > 1440) { toast('Type 1 to 1440 minutes.'); $('#extra-min').focus(); return; }
+  if (watch.extra.filter((x) => !x.done).length >= 5) { toast('Five extra timers at once is the limit.'); return; }
+  const name = $('#extra-name').value.trim().slice(0, 24);
+  watch.extra = watch.extra.filter((x) => !x.done).concat({ id: Math.random().toString(36).slice(2, 8), name, set: min * MIN, end: Date.now() + min * MIN, done: false });
+  $('#extra-name').value = '';
+  saveWatch();
+  renderWatch();
+  syncWakeLock();
+  announce(`${name || 'Timer'} running: ${countdown(min * MIN)}.`);
+});
+$('#extra-list').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-remove]');
+  if (!b) return;
+  watch.extra = watch.extra.filter((x) => x.id !== b.dataset.remove);
+  saveWatch();
+  renderWatch();
+  syncWakeLock();
+});
+$('#timer-break').addEventListener('click', () => startTimerFor(5 * MIN, { label: 'Break' }));
+$('#timer-quick').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-quick-ms]');
+  if (!b) return;
+  startTimerFor(Number(b.dataset.quickMs), { label: b.dataset.quickLabel || '' });
+});
+const awakeBtn = $('#watch-awake');
+awakeBtn.hidden = !('wakeLock' in navigator);
+awakeBtn.addEventListener('click', () => {
+  watch.awake = !watch.awake;
+  saveWatch();
+  renderWatchPanel();
+  syncWakeLock();
+  toast(watch.awake ? 'The screen stays on while SPHERE is open.' : 'The screen can sleep again.');
+});
+// Alerts while you're in another tab: only where the browser can show them (not iPhone Safari tabs).
+const notifyBtn = $('#watch-notify');
+notifyBtn.hidden = typeof Notification !== 'function' || /iPhone|iPad|iPod/.test(navigator.userAgent || '');
+notifyBtn.addEventListener('click', async () => {
+  if (watch.notify) { watch.notify = false; saveWatch(); renderWatchPanel(); toast('Timer alerts off.'); return; }
+  let perm = Notification.permission;
+  if (perm === 'default') { try { perm = await Notification.requestPermission(); } catch (e) { perm = 'denied'; } }
+  watch.notify = perm === 'granted';
+  saveWatch();
+  renderWatchPanel();
+  toast(watch.notify ? 'You’ll get an alert when a timer ends while you’re in another tab.' : 'This browser blocked alerts for SPHERE. You can allow them in its site settings.', 5000);
+});
+$('#watch-sound').addEventListener('click', () => {
+  watch.sound = !watch.sound;
+  saveWatch();
+  if (watch.sound) primeAudio();
+  renderWatchPanel();
+  toast(watch.sound ? 'Watch sound on.' : 'Watch sound off. The display still says when time’s up.');
+});
+$('#watch-24h').addEventListener('click', () => {
+  watch.h24 = !clock24();
+  timeFmt = makeTimeFmt();
+  saveWatch();
+  renderWatch();
+});
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) { checkTimer(); renderWatch(); scheduleWatch(); }
+  syncWakeLock();
+});
+// Another tab changed something: take its copy, so neither tab overwrites the other's stopwatch or timer.
+window.addEventListener('storage', (e) => {
+  if (e.key !== WATCH_KEY || e.newValue == null) return;
+  let v = null;
+  try { v = JSON.parse(e.newValue); } catch (err) { return; }
+  Object.assign(watch, readWatch(v));
+  timeFmt = makeTimeFmt();
+  if (!watch.tm.done && document.title.startsWith('Time’s up')) document.title = baseTitle;
+  renderWatch();
+  scheduleWatch();
+  syncWakeLock();
+});
+
+// --- drawing the watch on the canvas
+
+// The face goes behind everything: a round dial with a minute track, twelve batons and a wordmark.
+function drawDialFace(cx, cy) {
+  const fr = S * 0.5;
+  const face = ctx.createRadialGradient(cx, cy - fr * 0.25, fr * 0.1, cx, cy, fr);
+  if (theme === 'light') { face.addColorStop(0, 'rgba(255, 255, 255, 0.96)'); face.addColorStop(1, 'rgba(225, 233, 243, 0.98)'); }
+  else { face.addColorStop(0, 'rgba(22, 55, 89, 0.6)'); face.addColorStop(1, 'rgba(6, 19, 33, 0.92)'); }
+  ctx.fillStyle = face;
+  ctx.beginPath();
+  ctx.arc(cx, cy, fr, 0, TAU);
+  ctx.fill();
+  const lw = Math.max(1, 1.1 * sf);
+  ctx.lineWidth = lw;
+  ctx.strokeStyle = ink(0.3);
+  ctx.beginPath();
+  ctx.arc(cx, cy, fr - lw, 0, TAU);
+  ctx.stroke();
+  ctx.strokeStyle = ink(0.12);
+  ctx.beginPath();
+  ctx.arc(cx, cy, fr * 0.905, 0, TAU);
+  ctx.stroke();
+  // Minute track
+  ctx.strokeStyle = ink(0.42);
+  ctx.lineWidth = Math.max(1, 0.9 * sf);
+  ctx.beginPath();
+  for (let i = 0; i < 60; i++) {
+    if (i % 5 === 0) continue;
+    const a = (i / 60) * TAU, sa = Math.sin(a), ca = Math.cos(a);
+    ctx.moveTo(cx + sa * fr * 0.915, cy - ca * fr * 0.915);
+    ctx.lineTo(cx + sa * fr * 0.955, cy - ca * fr * 0.955);
+  }
+  ctx.stroke();
+  // Hour batons (twelve gets two thin straw batons, like a watch's top marker)
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * TAU, sa = Math.sin(a), ca = Math.cos(a);
+    if (i === 0) {
+      ctx.strokeStyle = PAL.accent;
+      ctx.lineWidth = Math.max(2, 3 * sf);
+      for (const off of [-0.022, 0.022]) {
+        ctx.beginPath();
+        ctx.moveTo(cx + off * S, cy - fr * 0.88);
+        ctx.lineTo(cx + off * S, cy - fr * 0.96);
+        ctx.stroke();
+      }
+      continue;
+    }
+    const r1 = fr * (i % 3 === 0 ? 0.8 : 0.84);
+    ctx.strokeStyle = ink(theme === 'light' ? 0.85 : 0.8);
+    ctx.lineWidth = Math.max(2.5, (i % 3 === 0 ? 5 : 3.6) * sf);
+    ctx.beginPath();
+    ctx.moveTo(cx + sa * r1, cy - ca * r1);
+    ctx.lineTo(cx + sa * fr * 0.955, cy - ca * fr * 0.955);
+    ctx.stroke();
+  }
+  ctx.lineCap = 'butt';
+  // Wordmark above six
+  const wm = Math.max(10, Math.round(S * 0.034));
+  ctx.font = `800 ${wm}px "Big Shoulders Display", "Arial Narrow", sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = ink(0.45);
+  if ('letterSpacing' in ctx) ctx.letterSpacing = `${(wm * 0.18).toFixed(1)}px`;
+  ctx.fillText('SPHERE', cx, cy + fr * 0.74);
+  if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+  drawTimerRing(cx, cy, fr);
+}
+// A running or paused timer draws its time left as a ring on the bezel, from twelve o'clock round.
+let timerRing = 0;
+function drawTimerRing(cx, cy, fr) {
+  const tm = watch.tm;
+  timerRing = 0;
+  if (tm.done || !(tm.running || !tmIdle())) return;
+  const left = tmLeft();
+  const frac = clamp(left / Math.max(tm.set, left, 1), 0, 1);
+  if (frac <= 0) return;
+  timerRing = frac;
+  ctx.save();
+  ctx.lineWidth = Math.max(2.5, fr * 0.03);
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = tm.running ? PAL.accent : ink(0.5);
+  ctx.beginPath();
+  ctx.arc(cx, cy, fr * 0.975, -Math.PI / 2, -Math.PI / 2 + frac * TAU);
+  ctx.stroke();
+  ctx.restore();
+}
+
+// Text with fixed-width digits, so the display doesn't shimmy as numbers change.
+function drawFixedText(text, x, y, size, color, align = 'center') {
+  ctx.fillStyle = color;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const adv = (ch) => (/[0-9]/.test(ch) ? size * 0.5 : ch === ':' || ch === '.' ? size * 0.24 : ctx.measureText(ch).width);
+  const total = [...text].reduce((w, ch) => w + adv(ch), 0);
+  let px = align === 'center' ? x - total / 2 : align === 'right' ? x - total : x;
+  for (const ch of text) {
+    const w = adv(ch);
+    ctx.fillText(ch, px + w / 2, y);
+    px += w;
+  }
+  return total;
+}
+
+// The digital display sits between twelve o'clock and the sphere.
+function drawLcd(now, cx, cy) {
+  const lines = watchLines();
+  const w = S * 0.42, h = S * 0.135;
+  const x = cx - w / 2, y = cy - S * 0.44;
+  const done = watch.mode === 'timer' && watch.tm.done;
+  const flash = done && motionOK() && Math.floor(now / 500) % 2 === 0;
+  ctx.fillStyle = theme === 'light' ? 'rgba(255, 255, 255, 0.97)' : 'rgba(4, 15, 27, 0.92)';
+  ctx.strokeStyle = done ? PAL.accent : ink(0.34);
+  ctx.lineWidth = Math.max(1, (done ? 1.8 : 1.1) * sf);
+  const r = Math.max(4, S * 0.016);
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(x, y, w, h, r); else ctx.rect(x, y, w, h);
+  ctx.fill();
+  ctx.stroke();
+  const mainSize = clamp(Math.round(S * 0.066), 18, 46);
+  const subSize = clamp(Math.round(S * 0.032), 11, 20);
+  const mainY = y + h * 0.4, subY = y + h * 0.79;
+  const mainInk = flash ? PAL.accent : (theme === 'light' ? '#12355b' : '#e8eff4');
+  ctx.font = `700 ${mainSize}px "Big Shoulders Display", "Arial Narrow", sans-serif`;
+  if (lines.period) {
+    const periodSize = Math.round(mainSize * 0.5);
+    const mainW = [...lines.main].reduce((a, ch) => a + (/[0-9]/.test(ch) ? mainSize * 0.5 : ch === ':' ? mainSize * 0.24 : ctx.measureText(ch).width), 0);
+    ctx.font = `700 ${periodSize}px "Atkinson Hyperlegible", system-ui, sans-serif`;
+    const pw = ctx.measureText(lines.period).width;
+    const gap = mainSize * 0.18;
+    const left = cx - (mainW + gap + pw) / 2;
+    ctx.font = `700 ${mainSize}px "Big Shoulders Display", "Arial Narrow", sans-serif`;
+    drawFixedText(lines.main, left, mainY, mainSize, mainInk, 'left');
+    ctx.font = `700 ${periodSize}px "Atkinson Hyperlegible", system-ui, sans-serif`;
+    ctx.fillStyle = ink(0.75);
+    ctx.textAlign = 'left';
+    ctx.fillText(lines.period, left + mainW + gap, mainY + mainSize * 0.12);
+  } else if (/[0-9]/.test(lines.main)) {
+    drawFixedText(lines.main, cx, mainY, mainSize, mainInk);
+  } else {
+    ctx.fillStyle = mainInk;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(lines.main, cx, mainY);
+  }
+  ctx.font = `700 ${subSize}px "Atkinson Hyperlegible", system-ui, sans-serif`;
+  ctx.fillStyle = ink(0.72);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(lines.sub, cx, subY);
+  // A straw dot in the corner while something runs in the background
+  if ((watch.sw.running && watch.mode !== 'stopwatch') || ((watch.tm.running || extrasRunning()) && watch.mode !== 'timer')) {
+    ctx.fillStyle = PAL.accent;
+    ctx.beginPath();
+    ctx.arc(x + w - r - 3 * sf, y + r + 3 * sf, Math.max(2.5, 3 * sf), 0, TAU);
+    ctx.fill();
+  }
+}
+
+// Hands on top of everything. The seconds hand sweeps; in calm mode it ticks once a second.
+function drawHand(cx, cy, angle, len, tail, width, fill, edge, lume) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(angle);
+  ctx.beginPath();
+  ctx.moveTo(-width / 2, tail);
+  ctx.lineTo(-width * 0.34, -len + width * 0.9);
+  ctx.quadraticCurveTo(0, -len - width * 0.25, width * 0.34, -len + width * 0.9);
+  ctx.lineTo(width / 2, tail);
+  ctx.closePath();
+  ctx.fillStyle = fill;
+  ctx.fill();
+  ctx.lineWidth = Math.max(1, width * 0.16);
+  ctx.strokeStyle = edge;
+  ctx.stroke();
+  if (lume) {
+    ctx.shadowColor = 'transparent';
+    ctx.strokeStyle = lume;
+    ctx.lineWidth = Math.max(1, width * 0.28);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(0, -len * 0.5);
+    ctx.lineTo(0, -len + width * 1.2);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+function drawHands(cx, cy) {
+  const t = Date.now();
+  const d = new Date(t);
+  const sweep = motionOK();
+  const sec = d.getSeconds() + (sweep ? d.getMilliseconds() / 1000 : 0);
+  const min = d.getMinutes() + sec / 60;
+  const hr = (d.getHours() % 12) + min / 60;
+  const aH = (hr / 12) * TAU, aM = (min / 60) * TAU, aS = (sec / 60) * TAU;
+  watchAngles = { hourDeg: aH / DEG, minuteDeg: aM / DEG, secondDeg: aS / DEG };
+  const light = theme === 'light';
+  const fill = light ? '#12355b' : '#eef3f7';
+  const edge = light ? '#ffffff' : '#0b1f33';
+  ctx.save();
+  ctx.shadowColor = light ? 'rgba(18, 53, 91, 0.28)' : 'rgba(0, 0, 0, 0.5)';
+  ctx.shadowBlur = 6 * sf;
+  ctx.shadowOffsetY = 2 * sf;
+  drawHand(cx, cy, aH, S * 0.235, S * 0.04, Math.max(5, S * 0.03), fill, edge, PAL.accent);
+  drawHand(cx, cy, aM, S * 0.37, S * 0.05, Math.max(4, S * 0.022), fill, edge, PAL.accent);
+  // Seconds: a thin straw needle with a counterweight and a ring near the tip
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(aS);
+  ctx.strokeStyle = PAL.accent;
+  ctx.lineCap = 'round';
+  ctx.lineWidth = Math.max(1.4, S * 0.0055);
+  ctx.beginPath();
+  ctx.moveTo(0, S * 0.085);
+  ctx.lineTo(0, -S * 0.43);
+  ctx.stroke();
+  ctx.lineWidth = Math.max(1.4, S * 0.005);
+  ctx.beginPath();
+  ctx.arc(0, -S * 0.355, Math.max(3, S * 0.012), 0, TAU);
+  ctx.stroke();
+  ctx.fillStyle = PAL.accent;
+  ctx.beginPath();
+  ctx.arc(0, S * 0.07, Math.max(3, S * 0.011), 0, TAU);
+  ctx.fill();
+  ctx.restore();
+  ctx.restore();
+  // Center cap
+  ctx.fillStyle = fill;
+  ctx.beginPath();
+  ctx.arc(cx, cy, Math.max(4, S * 0.02), 0, TAU);
+  ctx.fill();
+  ctx.fillStyle = PAL.accent;
+  ctx.beginPath();
+  ctx.arc(cx, cy, Math.max(2, S * 0.009), 0, TAU);
+  ctx.fill();
 }
 
 // ------------------------------------------------------------------ animation loop (sleeps when nothing moves)
@@ -830,6 +1799,8 @@ function driftAllowed() {
   return motionOK() && !selectedId && !spin.on && !drag && !pinch && !camGoal && !pirouette && !decide;
 }
 
+let lastDraw = 0, lastInput = 0;
+['pointerdown', 'keydown', 'wheel'].forEach((t) => window.addEventListener(t, () => { lastInput = performance.now(); }, { capture: true, passive: true }));
 function frame(now) {
   rafId = 0;
   const dt = lastNow ? Math.min(64, now - lastNow) : 16;
@@ -897,11 +1868,16 @@ function frame(now) {
   if (!introRunning && introStart !== null) introStart = null;
   const pulsing = lockPulse && now - lockPulse < 700;
   const animating = moving || introRunning || pulsing || !!shooting || motionOK();
+  // Battery saver: while the screen is held awake on a wrist and nobody has touched the page for 10 seconds,
+  // the slow things (the seconds hand, the drift) are drawn 20 times a second instead of 60.
+  const busy = spin.on || decide || pirouette || camGoal || drag || pinch || introRunning || pulsing || Math.abs(velYaw) > 1e-6 || Math.abs(velPitch) > 1e-6;
+  const saving = wakeLock && !busy && !dirty && now - lastInput > 10000 && now - lastDraw < 48;
 
   cY = Math.cos(yaw); sY = Math.sin(yaw); cP = Math.cos(pitch); sP = Math.sin(pitch);
   if (spin.on) renderSpin(false);
-  if (animating || dirty) {
+  if ((animating || dirty) && !saving) {
     draw(now);
+    lastDraw = now;
     dirty = false;
   }
   if (animating && !rafId) rafId = requestAnimationFrame(frame);
@@ -924,10 +1900,7 @@ function deskLink(d) {
 
 function copyLink(d) {
   const url = deskLink(d);
-  const fail = () => toast(`Couldn’t copy. The link is ${url}`, 6000);
-  try {
-    navigator.clipboard.writeText(url).then(() => toast(`Link to ${d.name} copied.`), fail);
-  } catch (e) { fail(); }
+  shareOrCopy({ title: `${d.name} on Caveman Focus`, url }, `Link to ${d.name} copied.`, `Couldn’t copy. The link is ${url}`);
 }
 
 function noteOpened(id) {
@@ -1028,7 +2001,7 @@ function renderLockCard() {
   const copy = document.createElement('button');
   copy.type = 'button';
   copy.className = 'btn btn-text';
-  copy.textContent = 'Copy link';
+  copy.textContent = canShare() ? 'Share link' : 'Copy link';
   copy.addEventListener('click', () => copyLink(d));
   const clear = document.createElement('button');
   clear.type = 'button';
@@ -1138,11 +2111,15 @@ $$('tr[data-desk]').forEach((tr) => {
 // Remember when each desk was last opened from this page (this browser only)
 function onLinkUse(e) {
   const a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
-  if (!a) return;
+  if (!a || navigator.onLine === false) return;
   const id = URL_TO_DESK.get(trimSlash(a.href));
   if (id) noteOpened(id);
 }
 document.addEventListener('click', onLinkUse, true);
+$$('.parts tbody tr[data-desk]').forEach((tr) => tr.addEventListener('click', (e) => {
+  if (e.target.closest('a, button') || String(window.getSelection?.() || '')) return;   // a link, or selecting text
+  $('.desk-link', tr)?.click();
+}));
 document.addEventListener('auxclick', onLinkUse, true);
 
 // ------------------------------------------------------------------ pointer, touch and keyboard on the sphere
@@ -1324,18 +2301,58 @@ function commands() {
     { id: 'spin-30', title: 'Spin 30 turns', hint: '30 turns a minute', keys: 'spin 30 turns x30 thirty calibrate', run: () => setSpin({ on: true, restart: true, rpm: 30, target: 30 }) },
     { id: 'spin-stop', title: 'Stop spinning', hint: 'Spin drive', keys: 'stop halt pause spin', run: () => setSpin({ on: false }) },
     { id: 'theme', title: theme === 'light' ? 'Turn Daylight Ops off' : 'Turn Daylight Ops on', hint: 'T', keys: 'daylight light dark theme day night whiteprint', run: toggleTheme },
+    { id: 'theme-auto', title: 'Match this device’s light or dark setting', hint: 'Theme', keys: 'auto automatic system device match follow theme light dark daylight', run: followDeviceTheme },
     { id: 'calm', title: calm ? 'Turn calm mode off' : 'Turn calm mode on', hint: 'Fewer effects', keys: 'calm motion quiet effects animation', run: toggleCalm },
     { id: 'recenter', title: 'Recenter the sphere', hint: 'R', keys: 'recenter reset home view center', run: recenter },
     { id: 'keys', title: 'Show keyboard shortcuts', hint: '?', keys: 'keys keyboard shortcuts help hotkeys', run: openKeys },
     { id: 'spider', title: 'Check for Spider again', hint: 'Spider link', keys: 'spider extension bridge link check sync', run: probeSpiderBridge },
     { id: 'whatsnew', title: 'See what’s new', hint: `Rev ${REVISION}`, keys: 'whats new changelog revision changes', run: openWhatsNew },
+    { id: 'watch-stopwatch', title: watch.sw.running ? 'Stop the stopwatch' : 'Start the stopwatch', hint: 'Watch', keys: 'stopwatch watch start stop lap chrono time it', run: () => { setWatchMode('stopwatch'); if (watch.mode === 'stopwatch') watchPrimary(); } },
+    { id: 'watch-timer', title: `Start a ${countdown(watch.tm.set)} timer`, hint: 'Watch', keys: 'timer countdown alarm minutes start', run: () => startTimerFor(watch.tm.set) },
+    { id: 'watch-time', title: 'Show the time and date', hint: 'Watch', keys: 'watch time clock date today', run: () => setWatchMode('time') },
   ];
+}
+// "until 5pm", "at 17:30" or "5:30 pm" count down to that clock time (tomorrow, if it has passed today).
+function parseUntil(q, now = new Date()) {
+  const m = /^(?:(until|till|til|to|at)\s+)?(\d{1,2})(?::([0-5]\d))?\s*(am|pm|a\.m\.|p\.m\.|a|p)?$/.exec(q.toLowerCase().trim());
+  if (!m || (!m[1] && !m[4])) return null;
+  let hh = Number(m[2]);
+  const mm = Number(m[3] || 0);
+  const ap = (m[4] || '').charAt(0);
+  if (ap) { if (hh < 1 || hh > 12) return null; hh = (hh % 12) + (ap === 'p' ? 12 : 0); }
+  else if (hh > 23) return null;
+  const at = new Date(now);
+  at.setHours(hh, mm, 0, 0);
+  if (at <= now) at.setDate(at.getDate() + 1);
+  const ms = at - now;
+  if (ms < 1000 || ms > TIMER_MAX) return null;
+  return { ms, label: at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hourCycle: clock24() ? 'h23' : 'h12' }) };
+}
+// "10", "10 min", "timer 10", "90s", "1:30" or "1h 30m" become a timer of that length.
+function parseDuration(q) {
+  const t = q.toLowerCase().replace(/\b(start|set|a|an|for|timer|countdown|of)\b/g, ' ').replace(/\s+/g, ' ').trim();
+  let m;
+  if ((m = /^(\d{1,4}):([0-5]\d)$/.exec(t))) return (Number(m[1]) * 60 + Number(m[2])) * 1000;
+  if ((m = /^(\d{1,5}) ?(s|sec|secs|seconds?)$/.exec(t))) return Number(m[1]) * 1000;
+  if ((m = /^(\d{1,2}) ?(h|hr|hrs|hours?)(?: ?(\d{1,2}) ?(m|min|mins|minutes?)?)?$/.exec(t))) return (Number(m[1]) * 60 + Number(m[3] || 0)) * MIN;
+  if ((m = /^(\d{1,4}) ?(m|min|mins|minutes?)?$/.exec(t))) return Number(m[1]) * MIN;
+  return 0;
 }
 
 function renderMatches() {
   const q = cmdInput.value.trim().toLowerCase();
   const all = commands();
-  matches = q ? all.filter((c) => c.title.toLowerCase().includes(q) || c.keys.toLowerCase().includes(q)) : all;
+  // Every word has to appear somewhere, in any order: "photos open" finds Open Photos.
+  const words = q.split(/\s+/).filter(Boolean);
+  matches = q ? all.filter((c) => { const hay = `${c.title} ${c.keys}`.toLowerCase(); return words.every((w) => hay.includes(w)); }) : all;
+  const typed = q ? parseDuration(q) : 0;
+  if (typed >= 1000 && typed <= TIMER_MAX) {
+    matches = [{ id: 'timer-typed', title: `Start a ${countdown(typed)} timer`, hint: 'Watch', keys: q, run: () => startTimerFor(typed, { remember: true }) }, ...matches.filter((c) => c.id !== 'watch-timer')];
+  }
+  const until = q ? parseUntil(q) : null;
+  if (until) {
+    matches = [{ id: 'timer-until', title: `Count down to ${until.label}`, hint: countdown(until.ms), keys: q, run: () => { const u = parseUntil(q); if (u) startTimerFor(u.ms); } }, ...matches];
+  }
   if (cmdIndex >= matches.length) cmdIndex = 0;
   cmdList.replaceChildren();
   if (!matches.length) {
@@ -1345,6 +2362,7 @@ function renderMatches() {
     li.setAttribute('aria-disabled', 'true');
     li.textContent = `No match for “${cmdInput.value.trim()}”. Try “tasks” or “spin”.`;
     cmdList.append(li);
+    $('#cmd-status').textContent = 'No matches.';
     cmdInput.removeAttribute('aria-activedescendant');
     return;
   }
@@ -1369,6 +2387,7 @@ function renderMatches() {
     });
     cmdList.append(li);
   });
+  $('#cmd-status').textContent = matches.length === 1 ? '1 match.' : `${matches.length} matches.`;
   updateActive();
 }
 
@@ -1450,6 +2469,13 @@ window.addEventListener('keydown', (e) => {
   if (e.key === ' ' && !onControl) { e.preventDefault(); toggleSpin(); return; }
   if (e.key === 'r' || e.key === 'R' || e.key === '0') { recenter(); return; }
   if (e.key === 't' || e.key === 'T') { toggleTheme(); return; }
+  if (e.key === 'w' || e.key === 'W') { cycleWatchMode(); return; }
+  if (e.key === 's' || e.key === 'S') { if (watch.mode !== 'time') watchPrimary(); return; }
+  if (e.key === 'l' || e.key === 'L') { if (watch.mode === 'stopwatch' && watch.sw.running) watchSecondary(); return; }
+  if (e.key === 'x' || e.key === 'X') {
+    if ((watch.mode === 'stopwatch' && !watch.sw.running && swElapsed() > 0) || (watch.mode === 'timer' && !tmIdle())) watchSecondary();
+    return;
+  }
   if (e.key === 'Escape' && selectedId) { selectDesk(null); }
 });
 
@@ -1457,6 +2483,27 @@ window.addEventListener('keydown', (e) => {
 function applyHash() {
   const raw = decodeURIComponent(location.hash.slice(1)).toLowerCase();
   if (!raw) return false;
+  // Watch links are one-shot: the hash is cleared, so a reload keeps whatever mode you picked after.
+  const oneShot = () => { try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* ok */ } };
+  if (raw === 'watch' || raw === 'time' || raw === 'clock') { setWatchMode('time'); oneShot(); return true; }
+  if (raw === 'stopwatch') { setWatchMode('stopwatch'); oneShot(); return true; }
+  if (raw === 'focus') {
+    oneShot();
+    setWatchMode('timer');
+    if (watch.tm.running) toast('A timer is already running.'); else setTimerLength(25 * MIN, 'Focus');
+    return true;
+  }
+  const tmHash = /^timer(?:-(\d{1,4}))?$/.exec(raw);
+  if (tmHash) {
+    oneShot();
+    setWatchMode('timer');
+    if (tmHash[1]) {
+      const ms = Number(tmHash[1]) * MIN;
+      if (watch.tm.running) toast('A timer is already running.');
+      else if (ms >= MIN && ms <= TIMER_MAX) setTimerLength(ms);
+    }
+    return true;
+  }
   const id = HASH_ALIASES[raw] || raw;
   if (DESK_BY_ID.has(id)) { selectDesk(id, { source: 'hash', announce: false }); return true; }
   const el = document.getElementById(raw);
@@ -1479,6 +2526,46 @@ function greeting(now = new Date()) {
 $('#greeting').textContent = greeting();
 $('#year').textContent = String(new Date().getFullYear());
 
+// On an iPhone or iPad in the browser, a one-line tip: add SPHERE to the Home Screen to wear the watch full screen.
+(function homeTip() {
+  const tip = $('#home-tip');
+  const ua = navigator.userAgent || '';
+  const iOS = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  const standalone = navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
+  if (!iOS || standalone || prefs.homeTipDone) return;
+  tip.hidden = false;
+  $('#home-tip-close').addEventListener('click', () => {
+    prefs.homeTipDone = true;
+    save(PREFS_KEY, prefs);
+    tip.hidden = true;
+  });
+})();
+
+// Offline: say so, and keep desk links from opening an error page.
+function renderNet() { $('#net-note').hidden = navigator.onLine !== false; }
+window.addEventListener('online', renderNet);
+window.addEventListener('offline', renderNet);
+document.addEventListener('click', (e) => {
+  const a = e.target.closest?.('a[href^="https://caveman-focus-cloud-hq"]');
+  if (!a || navigator.onLine !== false) return;
+  e.preventDefault();
+  toast('You’re offline. Cloud HQ opens once you’re back online.', 4500);
+}, true);
+renderNet();
+
+// After one visit, the front door and the watch open without a signal (see sw.js).
+function registerOffline() {
+  try {
+    if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => {});
+  } catch (e) { /* not allowed here, e.g. inside a preview frame */ }
+}
+if (document.readyState === 'complete') registerOffline(); else window.addEventListener('load', registerOffline);
+
+$('#mast-watch').addEventListener('click', () => {
+  $('#dial').scrollIntoView({ block: 'start', behavior: motionOK() ? 'smooth' : 'auto' });
+  $('#watch-mode').focus({ preventScroll: true });
+});
+
 const dock = $('#mobile-dock');
 if ('IntersectionObserver' in window) {
   new IntersectionObserver(([en]) => {
@@ -1489,6 +2576,7 @@ if ('IntersectionObserver' in window) {
   new IntersectionObserver(([en]) => {
     onScreen = en.isIntersecting;
     if (onScreen) wake();
+    renderMastWatch();
   }).observe(canvas);
 }
 
@@ -1511,6 +2599,19 @@ window.sphereSite = {
   focusBeacon: (id) => selectDesk(id, { source: 'api' }),
   beacons: () => DESKS.map((d) => ({ id: d.id, name: d.name, url: d.url })),
   revision: REVISION,
+  watchState: () => {
+    const l = watchLines();
+    return {
+      mode: watch.mode, text: l.main, period: l.period, sub: l.sub,
+      ...watchAngles,
+      stopwatch: { running: watch.sw.running, elapsed: swElapsed(), laps: watch.sw.laps.slice(), lapCount: watch.sw.lapBase + watch.sw.laps.length },
+      timer: { running: watch.tm.running, left: tmLeft(), set: watch.tm.set, done: watch.tm.done, label: watch.tm.label, ring: timerRing },
+      settings: { sound: watch.sound, h24: clock24(), notify: watch.notify },
+      recent: watch.recent.slice(),
+      extra: watch.extra.map((x) => ({ name: x.name, set: x.set, left: Math.max(0, x.end - Date.now()), done: x.done })),
+      focusToday: watch.focus.day === todayKey() ? watch.focus.n : 0,
+    };
+  },
 };
 
 // ------------------------------------------------------------------ boot
@@ -1523,6 +2624,11 @@ renderStats();
 renderHome();
 renderOpened();
 renderLockCard();
+checkTimer(false);
+checkExtras(false);
+renderWatch();
+scheduleWatch();
+syncWakeLock();
 probeSpiderBridge();
 if (!applyHash()) {
   const start = prefs.home || (prefs.visits > 1 ? prefs.last : null);
@@ -1538,6 +2644,21 @@ if (document.fonts && document.fonts.ready) {
 reducedMotion.addEventListener?.('change', wake);
 coarsePointer.addEventListener?.('change', renderLockCard);   // e.g. a laptop that is also a tablet
 setInterval(() => { renderOpened(); if (selectedId && prefs.opened[selectedId]) renderLockCard(); }, 60000);
+// The home desk and last-opened times set in another tab show here too, and aren't overwritten by this one.
+window.addEventListener('storage', (e) => {
+  if (e.key !== PREFS_KEY || e.newValue == null) return;
+  let v = null;
+  try { v = JSON.parse(e.newValue); } catch (err) { return; }
+  if (!v || typeof v !== 'object') return;
+  prefs.home = DESK_BY_ID.has(v.home) ? v.home : null;
+  if (v.opened && typeof v.opened === 'object') prefs.opened = Object.assign({}, prefs.opened, v.opened);
+  if (typeof v.labels === 'boolean') { prefs.labels = v.labels; showLabels = v.labels; $('#cam-labels').setAttribute('aria-pressed', String(showLabels)); }
+  if (v.homeTipDone) { prefs.homeTipDone = true; $('#home-tip').hidden = true; }
+  renderHome();
+  renderOpened();
+  renderLockCard();
+  wake();
+});
 wake();
 
 console.info(
