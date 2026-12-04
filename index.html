@@ -51,9 +51,9 @@
 </script>
 <link rel="preload" href="fonts/big-shoulders-display.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/atkinson-hyperlegible-400.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="modulepreload" href="site.js?v=f06b6cb9c3">
+<link rel="modulepreload" href="site.js?v=174c3d6110">
 <link rel="modulepreload" href="spin.js?v=115da1498d">
-<link rel="stylesheet" href="site.css?v=fea9f19199">
+<link rel="stylesheet" href="site.css?v=b35cff5421">
 </head>
 <body>
 <!--
@@ -162,6 +162,22 @@
               <tbody id="laps-body"></tbody>
             </table>
           </div>
+          <details class="timer-library" id="sw-review"><summary>Review laps and saved runs</summary>
+            <p id="sw-status"></p><p id="sw-statistics"></p>
+            <p>Elapsed times show hundredths of a second. A split measures one lap. The total includes every preceding lap.</p>
+            <label>Saved runs <select id="sw-history"></select></label>
+            <label>Sort history <select id="sw-history-sort"><option value="date">Newest date</option><option value="duration">Longest duration</option></select></label>
+            <button class="btn" type="button" id="sw-recent">Most recent saved run</button>
+            <label>Session name <input id="sw-title" maxlength="64"></label>
+            <div class="sw-action-row"><button class="btn" type="button" id="sw-store">Save stopped run</button><button class="btn" type="button" id="sw-restore">Restore to idle stopwatch</button><button class="btn" type="button" id="sw-remove">Delete saved run</button></div>
+            <p id="sw-storage"></p>
+            <label>Lap order <select id="sw-sort"><option value="new">Newest first</option><option value="split">Shortest split</option></select></label>
+            <label><input type="checkbox" id="sw-expand"> Expand the live lap table</label>
+            <div id="sw-lap-review"></div>
+            <div class="sw-action-row"><button type="button" class="btn" id="sw-csv">Selected laps CSV</button><button type="button" class="btn" id="sw-txt">Selected laps text</button><button type="button" class="btn" id="sw-json">Full snapshot JSON</button><button type="button" class="btn" id="sw-share">Copy summary</button><button type="button" class="btn" id="sw-print">Print</button></div>
+            <input type="text" id="sw-summary" aria-label="Session summary to copy" readonly hidden>
+            <label>Preview a saved JSON snapshot <input type="file" id="sw-import" accept="application/json,.json"></label>
+          </details>
         </div>
         <div class="wp-part" id="wp-timer" hidden>
           <form class="timer-set" id="timer-set" novalidate>
@@ -208,9 +224,13 @@
             </div>
           </details>
           <p class="focus-count" id="focus-count" hidden></p>
+          <p class="timer-help" id="extra-status" hidden></p>
+          <p class="timer-help" id="extra-completion" role="status" hidden></p>
           <ul class="extra-list" id="extra-list" aria-label="More timers" hidden></ul>
+          <button class="btn btn-text" type="button" id="extra-clear-completed" hidden>Clear completed extra timers</button>
           <details class="extra-add" id="extra-add">
             <summary>Another timer</summary>
+            <p class="timer-help" id="extra-capacity"></p>
             <form class="timer-set" id="extra-form" novalidate>
               <label class="ts-field ts-name"><span>Name</span><input id="extra-name" type="text" maxlength="24" autocomplete="off" placeholder="Primer"></label>
               <label class="ts-field"><span>Minutes</span><input id="extra-min" type="number" inputmode="numeric" min="1" max="1440" step="1" autocomplete="off" value="10"></label>
@@ -218,6 +238,21 @@
             </form>
           </details>
         </div>
+        <details class="timer-library" id="clock-details">
+          <summary>Clock and time zones</summary>
+          <time id="clock-local-time" dir="ltr"></time>
+          <div id="clock-settings" class="clock-settings">
+            <label>Time format<select id="clock-format"><option value="device">Device setting</option><option value="12">12-hour</option><option value="24">24-hour</option></select></label>
+            <label><input type="checkbox" id="clock-seconds" checked> Show clock seconds</label>
+            <label>Compare with<select id="clock-comparison"><option value="">Local time only</option></select></label>
+          </div>
+          <time id="clock-comparison-time" dir="ltr" hidden></time>
+          <div class="timer-form-actions">
+            <button type="button" class="btn btn-text" id="clock-copy">Copy local timestamp</button>
+            <button type="button" class="btn btn-text" id="clock-back">Back to watch</button>
+          </div>
+          <input type="text" id="clock-copy-fallback" aria-label="Timestamp to copy" readonly hidden>
+        </details>
         <div class="wp-settings" role="group" aria-label="Watch settings">
           <button type="button" class="btn btn-text toggle" id="watch-sound" aria-pressed="true">Sound</button>
           <button type="button" class="btn btn-text toggle" id="watch-24h" aria-pressed="false">24-hour clock</button>
@@ -429,7 +464,7 @@
   <dl class="tb-grid">
     <div class="tb-cell tb-name"><dt>Drawing</dt><dd>SPHERE front door</dd></div>
     <div class="tb-cell"><dt>Owner</dt><dd>Caveman Focus</dd></div>
-    <div class="tb-cell"><dt>Revision</dt><dd>I, 4 Dec 2026 <button type="button" class="btn btn-text" id="whatsnew-open" aria-haspopup="dialog" aria-controls="whatsnew">What’s new</button></dd></div>
+    <div class="tb-cell"><dt>Revision</dt><dd>J, 4 Dec 2026 <button type="button" class="btn btn-text" id="whatsnew-open" aria-haspopup="dialog" aria-controls="whatsnew">What’s new</button></dd></div>
     <div class="tb-cell"><dt>Material</dt><dd>Public page. Private data stays in Cloud HQ.</dd></div>
     <div class="tb-cell"><dt>Scale</dt><dd>1 marker = 1 desk</dd></div>
     <div class="tb-cell tb-keys"><dt>Shortcuts</dt><dd><kbd>/</kbd> find a desk, <kbd>1</kbd>–<kbd>6</kbd> pick a desk, <kbd>Space</kbd> spin or stop, <kbd>T</kbd> Daylight Ops, <kbd>?</kbd> every shortcut <button type="button" class="btn btn-text" id="keys-open" aria-haspopup="dialog" aria-controls="keysheet">All shortcuts</button></dd></div>
@@ -463,6 +498,7 @@
   <table class="rev-table">
     <thead><tr><th scope="col">Rev</th><th scope="col">What changed</th><th scope="col">Date</th></tr></thead>
     <tbody>
+      <tr><th scope="row">J</th><td>Old hosting links open the watch. Compare local times, manage multiple timers, and review, save or export stopwatch runs.</td><td>4 Dec 2026</td></tr>
       <tr><th scope="row">I</th><td>Adjust an active timer by a minute, see its expected end date, or repeat a completed timer.</td><td>4 Dec 2026</td></tr>
       <tr><th scope="row">H</th><td>Enter hours, minutes, and seconds, preview the duration, and save it before starting. Save named timer presets and pin a favorite to the watch.</td><td>4 Dec 2026</td></tr>
       <tr><th scope="row">G</th><td>The watch fits shorter phone screens and leaves space for notches and the Home indicator. Vertical swipes over the dial scroll the page. Long times and dates stay inside the digital display.</td><td>4 Dec 2026</td></tr>
@@ -504,6 +540,6 @@
 
 <noscript><p class="noscript">The sphere needs JavaScript, but every desk is still one click away in the parts list.</p></noscript>
 
-<script type="module" src="site.js?v=f06b6cb9c3"></script>
+<script type="module" src="site.js?v=174c3d6110"></script>
 </body>
 </html>

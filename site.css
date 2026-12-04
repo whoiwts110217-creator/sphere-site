@@ -1165,6 +1165,11 @@ html.calm *, html.calm *::before, html.calm *::after { transition-duration: 0.01
 .extra .x-left { font-variant-numeric: tabular-nums; color: var(--chalk-2); }
 .extra.is-done .x-left { color: var(--accent-ink); font-weight: 700; }
 .extra .btn-text { --btn-h: 44px; }
+.extra { flex-wrap:wrap; }
+.clock-settings { display:grid; gap:var(--s2); }
+.clock-settings label { display:flex; gap:var(--s2); align-items:center; flex-wrap:wrap; }
+.clock-settings input[type=checkbox] { width:auto; }
+#clock-details time { user-select:text; font-variant-numeric:tabular-nums; }
 .extra-add summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; color: var(--chalk-2); }
 .extra-add .timer-set { margin-top: var(--s2); }
 .ts-name input { width: 9em; }
@@ -1250,3 +1255,11 @@ html.calm *, html.calm *::before, html.calm *::after { transition-duration: 0.01
   .tb-cell { background: #fff; }
   .faq details { break-inside: avoid; }
 }
+.sw-action-row,.sw-lap-row{display:flex;flex-wrap:wrap;gap:.65rem;align-items:center}
+#sw-review[open]{display:grid;gap:.7rem}
+#sw-review label{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem}
+#sw-review input:not([type=checkbox]),#sw-review select{max-width:100%;min-width:0;min-height:44px;font:inherit;color:inherit;background:var(--bg);border:1px solid currentColor;border-radius:4px}
+.sw-lap-row{padding:.55rem 0;border-bottom:1px solid currentColor}
+.sw-lap-row label{flex:1 1 12rem}
+.laps-wrap.laps-expanded{max-height:none}
+@media print{body:has(#sw-review[open]) #wp-laps,body:has(#sw-review[open]) #watch-panel{display:block!important}#sw-review button,#sw-review select,#sw-review input[type=file]{display:none!important}.laps-wrap{max-height:none;overflow:visible}#laps thead{display:table-header-group}}
