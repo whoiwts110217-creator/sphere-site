@@ -51,6 +51,11 @@ def run(browser, BASE, OUT, check, SITE):
     page.wait_for_timeout(600)
     st = state(page)
     check("short links: /stopwatch and /timer/10 open the watch that way", sw_mode == "stopwatch" and st["mode"] == "timer" and st["timer"]["set"] == 600000, f"{sw_mode} / {st['mode']} {st['timer']['set']}")
+    for legacy_path in ("cgi-sys/defaultwebpage.cgi", "cgi-sys/defaultwebpage.cgi/"):
+        page.goto(BASE + legacy_path, wait_until="networkidle")
+        page.wait_for_url(BASE, timeout=5000)
+        check("legacy hosting URL reaches the watch: " + legacy_path,
+              page.is_visible("#watch") and state(page)["mode"] == "time", page.url)
     check("watch links are one-shot: the address loses the #, so a reload keeps your choice", page.url == BASE, page.url)
     page.goto(BASE + "no-such-page")
     page.wait_for_timeout(300)
