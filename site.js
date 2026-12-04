@@ -22,7 +22,7 @@ const LOCAL = 'sphereSpin';
 const CALM_KEY = 'sphereCalmMode';
 const THEME_KEY = 'sphereTheme';
 const PREFS_KEY = 'sphereFrontDoor';
-const REVISION = 'H';
+const REVISION = 'I';
 const TAU = Math.PI * 2;
 const DEG = Math.PI / 180;
 
@@ -1272,17 +1272,28 @@ function startTimerFor(ms, opts = {}) {
   syncWakeLock();
   announce(`${opts.label || watch.tm.name || 'Timer'} running: ${countdown(ms)}.`);
 }
-function addMinute() {
+function adjustTimerMinute(direction) {
   primeAudio();
   const tm = watch.tm, now = Date.now();
-  if (tm.done) { clearDone(); tm.left = MIN; tm.end = now + MIN; tm.running = true; }
-  else if (tm.running) tm.end = Math.min(tm.end + MIN, now + TIMER_MAX);
-  else tm.left = Math.min(tm.left + MIN, TIMER_MAX);
+  const left = tmLeft(now);
+  if (direction < 0 && (tm.done || left <= 1000)) return;
+  const proposed = left + direction * MIN;
+  if (proposed > TIMER_MAX) {
+    if (left >= TIMER_MAX) { announce('The timer already has 24 hours remaining.'); return; }
+    if (!confirm('The timer can run for up to 24 hours. Set the remaining time to 24 hours?')) return;
+  }
+  const adjusted = clamp(proposed, 1000, TIMER_MAX);
+  if (tm.done) {
+    clearDone();
+    tm.running = true;
+  }
+  if (tm.running) tm.end = now + adjusted;
+  else tm.left = adjusted;
   saveWatch();
   renderWatch();
   scheduleWatch();
   syncWakeLock();
-  announce(`Added a minute. ${countdown(tmLeft())} left.`);
+  announce(`Timer adjusted. ${countdown(tmLeft())} left.`);
 }
 
 function setWatchMode(next) {
@@ -1568,6 +1579,8 @@ function renderTimerPart() {
   const tm = watch.tm;
   $('#timer-set').hidden = tm.running;
   $('#timer-run').hidden = !(tm.running || tm.done || !tmIdle());
+  $('#timer-minus').hidden = tm.done;
+  $('#timer-repeat').hidden = !tm.done;
   $('#timer-break').hidden = !(tm.done && tm.label === 'Focus');
   const quick = $('#timer-quick');
   quick.hidden = tm.running;
@@ -1587,8 +1600,16 @@ function renderTimerPart() {
     });
   }
   const ends = $('#timer-ends');
-  ends.hidden = !tm.running;
-  if (tm.running) ends.textContent = `Ends at ${new Date(tm.end).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hourCycle: clock24() ? 'h23' : 'h12' })}.`;
+  const paused = !tm.running && !tm.done && !tmIdle();
+  ends.hidden = !tm.running && !paused;
+  if (tm.running) {
+    const end = new Date(tm.end);
+    const time = end.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hourCycle: clock24() ? 'h23' : 'h12' });
+    const day = end.toDateString() === new Date().toDateString()
+      ? ''
+      : ` ${end.toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' })}`;
+    ends.textContent = `Ends${day} at ${time}.`;
+  } else if (paused) ends.textContent = `Paused with ${countdown(tm.left)} remaining.`;
   renderExtras();
   const fc = $('#focus-count');
   const n = watch.focus.day === todayKey() ? watch.focus.n : 0;
@@ -1694,7 +1715,13 @@ $('#timer-recent-remove').addEventListener('click', () => {
   renderWatch();
 });
 wFavorite.addEventListener('click', () => startSavedTimer(watch.presets.find(preset => preset.id === watch.favorite)));
-$('#timer-plus').addEventListener('click', addMinute);
+$('#timer-plus').addEventListener('click', () => adjustTimerMinute(1));
+$('#timer-minus').addEventListener('click', () => adjustTimerMinute(-1));
+$('#timer-repeat').addEventListener('click', () => {
+  const { set, label, name } = watch.tm;
+  startTimerFor(set, { label, name });
+  wPrimary.focus({ preventScroll: true });
+});
 $('#extra-form').addEventListener('submit', (e) => {
   e.preventDefault();
   primeAudio();

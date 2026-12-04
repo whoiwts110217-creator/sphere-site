@@ -51,7 +51,7 @@
 </script>
 <link rel="preload" href="fonts/big-shoulders-display.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/atkinson-hyperlegible-400.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="modulepreload" href="site.js?v=54536d7474">
+<link rel="modulepreload" href="site.js?v=f06b6cb9c3">
 <link rel="modulepreload" href="spin.js?v=115da1498d">
 <link rel="stylesheet" href="site.css?v=fea9f19199">
 </head>
@@ -181,7 +181,9 @@
           </form>
           <p class="timer-ends" id="timer-ends" hidden></p>
           <div class="timer-run" id="timer-run" hidden>
+            <button type="button" class="btn btn-quiet" id="timer-minus">Subtract 1 minute</button>
             <button type="button" class="btn btn-quiet" id="timer-plus">Add 1 minute</button>
+            <button type="button" class="btn btn-quiet" id="timer-repeat" hidden>Repeat timer</button>
             <button type="button" class="btn btn-primary" id="timer-break" hidden>Take a 5-minute break</button>
           </div>
           <div class="timer-quick" id="timer-quick" role="group" aria-label="Quick timers">
@@ -427,7 +429,7 @@
   <dl class="tb-grid">
     <div class="tb-cell tb-name"><dt>Drawing</dt><dd>SPHERE front door</dd></div>
     <div class="tb-cell"><dt>Owner</dt><dd>Caveman Focus</dd></div>
-    <div class="tb-cell"><dt>Revision</dt><dd>H, 4 Dec 2026 <button type="button" class="btn btn-text" id="whatsnew-open" aria-haspopup="dialog" aria-controls="whatsnew">What’s new</button></dd></div>
+    <div class="tb-cell"><dt>Revision</dt><dd>I, 4 Dec 2026 <button type="button" class="btn btn-text" id="whatsnew-open" aria-haspopup="dialog" aria-controls="whatsnew">What’s new</button></dd></div>
     <div class="tb-cell"><dt>Material</dt><dd>Public page. Private data stays in Cloud HQ.</dd></div>
     <div class="tb-cell"><dt>Scale</dt><dd>1 marker = 1 desk</dd></div>
     <div class="tb-cell tb-keys"><dt>Shortcuts</dt><dd><kbd>/</kbd> find a desk, <kbd>1</kbd>–<kbd>6</kbd> pick a desk, <kbd>Space</kbd> spin or stop, <kbd>T</kbd> Daylight Ops, <kbd>?</kbd> every shortcut <button type="button" class="btn btn-text" id="keys-open" aria-haspopup="dialog" aria-controls="keysheet">All shortcuts</button></dd></div>
@@ -461,6 +463,7 @@
   <table class="rev-table">
     <thead><tr><th scope="col">Rev</th><th scope="col">What changed</th><th scope="col">Date</th></tr></thead>
     <tbody>
+      <tr><th scope="row">I</th><td>Adjust an active timer by a minute, see its expected end date, or repeat a completed timer.</td><td>4 Dec 2026</td></tr>
       <tr><th scope="row">H</th><td>Enter hours, minutes, and seconds, preview the duration, and save it before starting. Save named timer presets and pin a favorite to the watch.</td><td>4 Dec 2026</td></tr>
       <tr><th scope="row">G</th><td>The watch fits shorter phone screens and leaves space for notches and the Home indicator. Vertical swipes over the dial scroll the page. Long times and dates stay inside the digital display.</td><td>4 Dec 2026</td></tr>
       <tr><th scope="row">F</th><td>The dial is now a working watch: an analog face behind the sphere with moving hands, a digital display with the time and date, a stopwatch with laps and a countdown timer that sounds when it ends. Phones open on the whole watch face. Then: a lap list you can copy, type any timer length or add a minute, a sound switch and a 24-hour clock, watch keys W, S, L and X, short links like cavemanfocus.si/timer and /photos, and bigger tap targets on phones. Later the same day: a countdown ring on the bezel, Focus 25 with a break, extra named timers, Undo after a reset, a chime that repeats until you touch the page, Keep screen on, the time left in the masthead when you scroll away, and the page and watch working offline after one visit.</td><td>3 Dec 2026</td></tr>
@@ -501,6 +504,6 @@
 
 <noscript><p class="noscript">The sphere needs JavaScript, but every desk is still one click away in the parts list.</p></noscript>
 
-<script type="module" src="site.js?v=54536d7474"></script>
+<script type="module" src="site.js?v=f06b6cb9c3"></script>
 </body>
 </html>
