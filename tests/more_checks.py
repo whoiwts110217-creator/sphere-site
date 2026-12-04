@@ -338,6 +338,39 @@ def run3(browser, BASE, OUT, check, SITE):
     check("timer panel: no page errors", not errs, "; ".join(errs[:3]))
     ctx.close()
 
+    # A typed duration can be reviewed or saved without starting a countdown.
+    ctx = browser.new_context(**PHONE, color_scheme="dark")
+    page = ctx.new_page()
+    page.goto(BASE + "#timer-5", wait_until="networkidle")
+    page.fill("#timer-hours", "2")
+    page.fill("#timer-min", "15")
+    page.fill("#timer-sec", "")
+    check("duration preview treats a cleared field as zero", "2:15:00" in page.inner_text("#timer-duration-preview"))
+    page.fill("#timer-sec", "60")
+    page.tap("#timer-apply")
+    check("out-of-range seconds are explained on the focused field", page.get_attribute("#timer-sec", "aria-invalid") == "true"
+          and page.evaluate("document.activeElement.id") == "timer-sec"
+          and "0 to 59" in page.inner_text("#timer-duration-error"))
+    check("a rejected duration preserves the configured countdown", state(page)["timer"]["set"] == 300000)
+    page.tap("#timer-restore")
+    check("restore recovers the configured clock fields", page.input_value("#timer-hours") == "0" and page.input_value("#timer-min") == "5")
+    page.fill("#timer-min", "90")
+    page.tap("#timer-apply")
+    check("setting duration preserves total-minute entry and leaves the timer idle", state(page)["timer"]["set"] == 5400000
+          and not state(page)["timer"]["running"]
+          and page.input_value("#timer-hours") == "1" and page.input_value("#timer-min") == "30")
+    page.tap(".timer-library summary")
+    page.fill("#timer-preset-name", "Bench timer")
+    page.tap("#timer-preset-save")
+    check("a named preset uses the reviewed duration", "Bench timer · 1:30:00" in page.inner_text("#timer-preset-select"))
+    page.tap("#timer-preset-favorite")
+    page.reload(wait_until="networkidle")
+    check("the favorite preset survives reload on the face", page.inner_text("#watch-favorite") == "Bench timer")
+    page.tap("#watch-favorite")
+    check("starting remains a separate deliberate timer action", state(page)["timer"]["running"] and state(page)["timer"]["set"] == 5400000)
+    check("the countdown identifies the active preset", "Bench timer running" in page.inner_text("#watch-readout"))
+    ctx.close()
+
     # Finder: count down to a clock time
     ctx = browser.new_context(viewport={"width": 1280, "height": 800}, color_scheme="dark", locale="en-US", timezone_id="America/Detroit")
     page = ctx.new_page()

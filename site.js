@@ -22,7 +22,7 @@ const LOCAL = 'sphereSpin';
 const CALM_KEY = 'sphereCalmMode';
 const THEME_KEY = 'sphereTheme';
 const PREFS_KEY = 'sphereFrontDoor';
-const REVISION = 'G';
+const REVISION = 'H';
 const TAU = Math.PI * 2;
 const DEG = Math.PI / 180;
 
@@ -850,6 +850,28 @@ const WATCH_MODES = ['time', 'stopwatch', 'timer'];
 const MIN = 60000;
 const TIMER_STEPS = [30000, MIN, 2 * MIN, 3 * MIN, 5 * MIN, 10 * MIN, 15 * MIN, 20 * MIN, 25 * MIN, 30 * MIN, 45 * MIN, 60 * MIN, 90 * MIN, 120 * MIN];
 const TIMER_MAX = 24 * 60 * MIN;   // a typed timer can run up to a day
+const MAX_TIMER_PRESETS = 8;
+const presetName = name => typeof name === 'string' ? name.trim().slice(0, 26) : '';
+
+function readTimerPresets(items) {
+  const ids = new Set();
+  const names = new Set();
+  const presets = [];
+  if (!Array.isArray(items)) return presets;
+  for (const item of items) {
+    if (!item || typeof item.id !== 'string' || item.id.length > 44) continue;
+    const name = presetName(item.name);
+    const ms = item.ms;
+    if (!name || !Number.isInteger(ms) || ms < 1000 || ms > TIMER_MAX) continue;
+    if (ids.has(item.id) || names.has(name.toLowerCase())) continue;
+    ids.add(item.id);
+    names.add(name.toLowerCase());
+    presets.push({ id: item.id, name, ms });
+    if (presets.length === MAX_TIMER_PRESETS) break;
+  }
+  return presets;
+}
+
 function readWatch(w) {
   w = w && typeof w === 'object' ? w : {};
   const num = (v, d) => (Number.isFinite(Number(v)) ? Number(v) : d);
@@ -858,6 +880,7 @@ function readWatch(w) {
   const set = rawSet >= 1000 && rawSet <= TIMER_MAX ? Math.round(rawSet / 1000) * 1000 : 5 * MIN;
   const swStart = num(sw.start, 0);
   const tmEnd = num(tm.end, 0);
+  const presets = readTimerPresets(w.presets);
   return {
     mode: WATCH_MODES.includes(w.mode) ? w.mode : 'time',
     sw: {
@@ -875,6 +898,7 @@ function readWatch(w) {
       left: clamp(num(tm.left, set), 0, TIMER_MAX),
       done: !!tm.done,
       label: tm.label === 'Focus' || tm.label === 'Break' ? tm.label : '',
+      name: presetName(tm.name),
     },
     sound: w.sound !== false,
     h24: typeof w.h24 === 'boolean' ? w.h24 : null,
@@ -883,6 +907,8 @@ function readWatch(w) {
     extra: Array.isArray(w.extra) ? w.extra.filter((x) => x && Number.isFinite(x.end) && Number.isFinite(x.set)).slice(0, 6)
       .map((x) => ({ id: String(x.id || Math.random().toString(36).slice(2, 8)), name: String(x.name || '').slice(0, 24), set: x.set, end: x.end, done: !!x.done })) : [],
     recent: Array.isArray(w.recent) ? w.recent.filter((x) => Number.isFinite(x) && x >= 1000 && x <= TIMER_MAX).slice(0, 3) : [],
+    presets,
+    favorite: presets.some(preset => preset.id === w.favorite) ? w.favorite : '',
     focus: w.focus && w.focus.day === todayKey() ? { day: w.focus.day, n: Math.max(0, Math.floor(num(w.focus.n, 0))) } : { day: todayKey(), n: 0 },
   };
 }
@@ -936,7 +962,7 @@ function watchLines(now = Date.now()) {
     return { main: fmtDur(swElapsed(now), true), period: '', sub };
   }
   if (watch.mode === 'timer') {
-    const name = watch.tm.label || 'Timer';
+    const name = watch.tm.label || watch.tm.name || 'Timer';
     if (watch.tm.done) return { main: 'Time’s up', period: '', sub: `${name} ${countdown(watch.tm.set)}` };
     const left = tmLeft(now);
     const sub = watch.tm.running ? `${name} running` : (left < watch.tm.set ? `${name} paused` : name);
@@ -1141,10 +1167,15 @@ function setPusher(btn, show, icon, label, opts = {}) {
 
 const watchEl = $('#watch');
 const wMode = $('#watch-mode'), wPrimary = $('#watch-primary'), wSecondary = $('#watch-secondary'), wAdjust = $('#watch-adjust');
+const wFavorite = $('#watch-favorite');
 function renderWatch() {
   const mode = watch.mode;
   const next = WATCH_MODES[(WATCH_MODES.indexOf(mode) + 1) % WATCH_MODES.length];
   watchEl.dataset.mode = mode;
+  const favorite = watch.presets.find(preset => preset.id === watch.favorite);
+  wFavorite.hidden = !favorite;
+  wFavorite.textContent = favorite?.name || '';
+  if (favorite) wFavorite.setAttribute('aria-label', `Start favorite timer ${favorite.name}, ${countdown(favorite.ms)}`);
   setPusher(wMode, true, mode, `Watch mode: ${MODE_NAMES[mode]}. Press for ${MODE_NAMES[next].toLowerCase()}.`, { tip: `${MODE_NAMES[mode]} (next: ${MODE_NAMES[next].toLowerCase()})` });
   if (mode === 'stopwatch') {
     const sw = watch.sw, hasTime = swElapsed() > 0;
@@ -1214,6 +1245,7 @@ function stepTimer(dir) {
 function setTimerLength(ms, label = '') {
   clearDone();
   watch.tm.label = label;
+  watch.tm.name = '';
   watch.tm.set = clamp(Math.round(ms / 1000) * 1000, 1000, TIMER_MAX);
   watch.tm.left = watch.tm.set;
   watch.tm.running = false;
@@ -1228,6 +1260,7 @@ function startTimerFor(ms, opts = {}) {
   clearDone();
   watch.mode = 'timer';
   watch.tm.label = opts.label || '';
+  watch.tm.name = presetName(opts.name);
   if (opts.remember && !opts.label) watch.recent = [ms, ...watch.recent.filter((x) => x !== ms)].slice(0, 3);
   watch.tm.set = ms;
   watch.tm.left = ms;
@@ -1237,7 +1270,7 @@ function startTimerFor(ms, opts = {}) {
   renderWatch();
   scheduleWatch();
   syncWakeLock();
-  announce(`${opts.label || 'Timer'} running: ${countdown(ms)}.`);
+  announce(`${opts.label || watch.tm.name || 'Timer'} running: ${countdown(ms)}.`);
 }
 function addMinute() {
   primeAudio();
@@ -1396,6 +1429,141 @@ function lapsText() {
   splits.forEach((x, i) => lines.push(`Lap ${watch.sw.lapBase + i + 1}  ${fmtDur(x, true)}  (total ${fmtDur(laps[i], true)})`));
   return lines.join('\n');
 }
+const durationFields = [
+  { input: $('#timer-hours'), label: 'hours', max: 24, factor: 60 * MIN },
+  { input: $('#timer-min'), label: 'minutes', max: 1440, factor: MIN },
+  { input: $('#timer-sec'), label: 'seconds', max: 59, factor: 1000 },
+];
+let durationEditing = false;
+
+function readTimerDuration() {
+  let ms = 0;
+  for (const { input, label, max, factor } of durationFields) {
+    const value = input.value === '' ? 0 : input.valueAsNumber;
+    if (input.validity.badInput || !Number.isInteger(value) || value < 0 || value > max) {
+      return { input, error: `Enter whole ${label} from 0 to ${max}.` };
+    }
+    ms += value * factor;
+  }
+  if (ms < 1000 || ms > TIMER_MAX) {
+    const field = durationFields.find(({ input }) => Number(input.value) > 0) || durationFields[2];
+    return { input: field.input, error: 'Enter a total from 1 second to 24 hours.' };
+  }
+  return { ms };
+}
+
+function renderDurationDraft() {
+  const { ms } = readTimerDuration();
+  $('#timer-duration-preview').textContent = ms ? `Duration: ${countdown(ms)}` : 'Enter a valid duration.';
+  $('#timer-restore').hidden = !durationEditing;
+}
+
+function clearDurationError() {
+  for (const { input } of durationFields) input.removeAttribute('aria-invalid');
+  const error = $('#timer-duration-error');
+  error.hidden = true;
+  error.textContent = '';
+}
+
+function fillTimerFields(ms) {
+  const seconds = Math.floor(ms / 1000);
+  durationFields[0].input.value = String(Math.floor(seconds / 3600));
+  durationFields[1].input.value = String(Math.floor(seconds / 60) % 60);
+  durationFields[2].input.value = String(seconds % 60);
+}
+
+function restoreTimerFields() {
+  fillTimerFields(watch.tm.set);
+  durationEditing = false;
+  clearDurationError();
+  renderDurationDraft();
+}
+
+const presetSelect = $('#timer-preset-select');
+const presetNameInput = $('#timer-preset-name');
+const recentSelect = $('#timer-recent-select');
+const activePreset = () => watch.presets.find(preset => preset.id === presetSelect.value);
+
+function addTimerOption(select, value, label) {
+  const option = document.createElement('option');
+  option.value = value;
+  option.textContent = label;
+  select.append(option);
+}
+
+function renderPresetLibrary() {
+  const presetKey = JSON.stringify(watch.presets);
+  if (presetSelect.dataset.key !== presetKey) {
+    const current = presetSelect.value;
+    presetSelect.dataset.key = presetKey;
+    presetSelect.replaceChildren();
+    addTimerOption(presetSelect, '', 'New preset');
+    for (const preset of watch.presets) addTimerOption(presetSelect, preset.id, preset.name+' · '+countdown(preset.ms));
+    if (watch.presets.some(preset => preset.id === current)) presetSelect.value = current;
+  }
+  const current = activePreset();
+  const fav = $('#timer-preset-favorite');
+  fav.setAttribute('aria-pressed', String(!!current && current.id === watch.favorite));
+  for (const id of ['timer-preset-load', 'timer-preset-copy', 'timer-preset-start', 'timer-preset-favorite', 'timer-preset-remove']) {
+    $('#'+id).disabled = !current;
+  }
+  $('#timer-preset-load').disabled ||= watch.tm.running;
+  $('#timer-preset-save').disabled = watch.tm.running;
+  $('#timer-preset-copy').disabled ||= watch.tm.running;
+  const key = watch.recent.join(',');
+  if (recentSelect.dataset.key !== key) {
+    recentSelect.dataset.key = key;
+    recentSelect.replaceChildren();
+    for (const ms of watch.recent) addTimerOption(recentSelect, String(ms), countdown(ms));
+  }
+  $('#timer-recent-settings').hidden = !watch.recent.length;
+}
+
+function saveNamedTimer(copy) {
+  const current = activePreset();
+  const name = presetName(presetNameInput.value);
+  if (!name) {
+    announce('Enter a name for the timer preset.');
+    presetNameInput.focus();
+    return;
+  }
+  const duration = readTimerDuration();
+  if (!duration.ms) {
+    announce(duration.error);
+    duration.input.focus();
+    return;
+  }
+  const replacing = current && !copy;
+  if (!replacing && watch.presets.length >= MAX_TIMER_PRESETS) {
+    toast(`You can keep ${MAX_TIMER_PRESETS} saved timer presets.`);
+    return;
+  }
+  const id = replacing ? current.id : crypto.randomUUID();
+  if (watch.presets.some(preset => preset.id !== id && preset.name.toLowerCase() === name.toLowerCase())) {
+    announce('Choose a different preset name.');
+    presetNameInput.focus();
+    return;
+  }
+  const saved = { id, name, ms: duration.ms };
+  if (replacing) watch.presets = watch.presets.map(preset => preset.id === id ? saved : preset);
+  else watch.presets.push(saved);
+  saveWatch();
+  renderWatch();
+  presetSelect.value = id;
+  renderPresetLibrary();
+  toast(`Saved ${name}.`);
+}
+
+function startSavedTimer(preset) {
+  if (!preset) return;
+  const label = preset.name+' · '+countdown(preset.ms);
+  const active = watch.tm.running || (!watch.tm.done && !tmIdle());
+  if (active && !confirm(`Start ${label} and replace the current timer?`)) return;
+  if (!active && preset.ms >= 3 * 60 * MIN && !confirm(`Start the long timer ${label}?`)) return;
+  durationEditing = false;
+  startTimerFor(preset.ms, { name: preset.name, remember: true });
+}
+
 function renderTimerPart() {
   const tm = watch.tm;
   $('#timer-set').hidden = tm.running;
@@ -1426,11 +1594,8 @@ function renderTimerPart() {
   const n = watch.focus.day === todayKey() ? watch.focus.n : 0;
   fc.hidden = !n;
   fc.textContent = n === 1 ? 'One focus session today.' : `${n} focus sessions today.`;
-  const min = $('#timer-min'), sec = $('#timer-sec');
-  if (document.activeElement !== min && document.activeElement !== sec) {
-    min.value = String(Math.floor(tm.set / MIN));
-    sec.value = String(Math.floor(tm.set / 1000) % 60);
-  }
+  if (!durationEditing) restoreTimerFields();
+  renderPresetLibrary();
 }
 function renderWatchPanel() {
   const mode = watch.mode;
@@ -1460,13 +1625,75 @@ $('#laps-copy').addEventListener('click', () => {
 });
 $('#timer-set').addEventListener('submit', (e) => {
   e.preventDefault();
-  const m = Math.floor(Number($('#timer-min').value) || 0), sec = Math.floor(Number($('#timer-sec').value) || 0);
-  const ms = (Math.max(0, m) * 60 + Math.max(0, sec)) * 1000;
-  if (ms < 1000) { toast('Type a time of at least one second.'); $('#timer-min').focus(); return; }
-  if (ms > TIMER_MAX) { toast('The timer goes up to 24 hours.'); $('#timer-min').focus(); return; }
-  document.activeElement?.blur?.();
-  startTimerFor(ms, { remember: true });
+  if (watch.tm.running) return;
+  clearDurationError();
+  const result = readTimerDuration();
+  if (result.error) {
+    const error = $('#timer-duration-error');
+    result.input.setAttribute('aria-invalid', 'true');
+    error.textContent = result.error;
+    error.hidden = false;
+    result.input.focus();
+    return;
+  }
+  durationEditing = false;
+  if (e.submitter?.id === 'timer-start') {
+    startTimerFor(result.ms, { remember: true });
+    wPrimary.focus({ preventScroll: true });
+  } else {
+    setTimerLength(result.ms);
+    announce(`Timer set to ${countdown(result.ms)}.`);
+  }
 });
+for (const { input } of durationFields) input.addEventListener('input', () => {
+  durationEditing = true;
+  clearDurationError();
+  renderDurationDraft();
+});
+$('#timer-restore').addEventListener('click', () => {
+  restoreTimerFields();
+  durationFields[0].input.focus();
+});
+presetSelect.addEventListener('change', () => {
+  presetNameInput.value = activePreset()?.name || '';
+  renderPresetLibrary();
+});
+$('#timer-preset-load').addEventListener('click', () => {
+  const preset = activePreset();
+  if (!preset || watch.tm.running) return;
+  fillTimerFields(preset.ms);
+  durationEditing = true;
+  clearDurationError();
+  renderDurationDraft();
+  durationFields[0].input.focus();
+});
+$('#timer-preset-save').addEventListener('click', () => saveNamedTimer(false));
+$('#timer-preset-copy').addEventListener('click', () => saveNamedTimer(true));
+$('#timer-preset-start').addEventListener('click', () => startSavedTimer(activePreset()));
+$('#timer-preset-favorite').addEventListener('click', () => {
+  const preset = activePreset();
+  if (!preset) return;
+  watch.favorite = watch.favorite === preset.id ? '' : preset.id;
+  saveWatch();
+  renderWatch();
+});
+$('#timer-preset-remove').addEventListener('click', () => {
+  const preset = activePreset();
+  if (!preset) return;
+  watch.presets = watch.presets.filter(item => item.id !== preset.id);
+  if (watch.favorite === preset.id) watch.favorite = '';
+  presetNameInput.value = '';
+  saveWatch();
+  renderWatch();
+  presetSelect.focus();
+});
+$('#timer-recent-remove').addEventListener('click', () => {
+  const selected = Number(recentSelect.value);
+  watch.recent = watch.recent.filter(ms => ms !== selected);
+  saveWatch();
+  renderWatch();
+});
+wFavorite.addEventListener('click', () => startSavedTimer(watch.presets.find(preset => preset.id === watch.favorite)));
 $('#timer-plus').addEventListener('click', addMinute);
 $('#extra-form').addEventListener('submit', (e) => {
   e.preventDefault();

@@ -451,6 +451,27 @@ kbd {
 .pusher-tr { top: 0; right: 0; }
 .pusher-bl { bottom: 0; left: 0; }
 .pusher-br { bottom: 0; right: 0; }
+.watch-favorite {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  min-height: 44px;
+  max-width: calc(100% - 112px);
+  padding: 4px 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 4px;
+  background: var(--ground-2);
+  color: var(--chalk);
+  font: inherit;
+  font-size: var(--fs-1);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  pointer-events: auto;
+  cursor: pointer;
+}
+.watch-favorite[hidden] { display: none; }
 .pusher.is-go { background: var(--straw); border-color: var(--straw); color: var(--on-straw); }
 .pusher.is-hot { border-color: var(--straw); color: var(--accent-ink); }
 .pusher::after {
@@ -1075,6 +1096,20 @@ html.calm *, html.calm *::before, html.calm *::after { transition-duration: 0.01
 .lap-tag.is-fast { color: var(--accent-ink); }
 .lap-tag.is-slow { color: var(--chalk-3); }
 .timer-set { display: flex; flex-wrap: wrap; align-items: end; gap: var(--s2) var(--s3); }
+#timer-set { display: grid; gap: var(--s3); }
+#timer-set[hidden] { display: none; }
+.timer-duration-fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--s2);
+}
+.timer-duration-fields input { width: 100%; min-width: 0; }
+.timer-form-actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.timer-form-actions [hidden], .timer-recent-settings[hidden] { display: none; }
+.timer-help, .timer-draft { font-size: var(--fs-1); color: var(--chalk-2); }
+.timer-draft { font-variant-numeric: tabular-nums; }
+.timer-error { color: var(--chalk); border-inline-start: 3px solid var(--straw); padding-inline-start: var(--s2); }
+.timer-duration-fields input[aria-invalid="true"] { border-color: var(--straw); }
 .ts-field { display: grid; gap: 2px; font-size: var(--fs-1); color: var(--chalk-3); }
 .ts-field input {
   width: 5.5em;
@@ -1092,6 +1127,19 @@ html.calm *, html.calm *::before, html.calm *::after { transition-duration: 0.01
 .timer-quick { display: flex; flex-wrap: wrap; gap: var(--s2); }
 .timer-quick .chip { font-variant-numeric: tabular-nums; }
 .timer-quick .chip[data-quick-label] { border-color: color-mix(in srgb, var(--straw) 60%, transparent); }
+.timer-library { border-block-start: 1px solid var(--line); padding-top: var(--s2); }
+.timer-library > :not(summary) { margin-top: var(--s2); }
+.timer-library select, .timer-library input { width: 100%; }
+.timer-library select {
+  min-height: 44px;
+  padding: 0 var(--s2);
+  background: var(--ground);
+  color: var(--chalk);
+  border: 1px solid var(--line-2);
+  border-radius: 3px;
+  font: inherit;
+  font-size: 1rem;
+}
 .focus-count { font-size: var(--fs-1); color: var(--chalk-2); }
 .timer-ends { font-size: var(--fs-1); color: var(--chalk-2); font-variant-numeric: tabular-nums; }
 .timer-ends[hidden], .net-note[hidden] { display: none; }

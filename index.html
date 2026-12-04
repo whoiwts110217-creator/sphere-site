@@ -51,9 +51,9 @@
 </script>
 <link rel="preload" href="fonts/big-shoulders-display.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/atkinson-hyperlegible-400.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="modulepreload" href="site.js?v=69c7741bba">
+<link rel="modulepreload" href="site.js?v=54536d7474">
 <link rel="modulepreload" href="spin.js?v=115da1498d">
-<link rel="stylesheet" href="site.css?v=f27370b0e3">
+<link rel="stylesheet" href="site.css?v=fea9f19199">
 </head>
 <body>
 <!--
@@ -129,6 +129,7 @@
           <button type="button" class="pusher pusher-tr" id="watch-primary" hidden></button>
           <button type="button" class="pusher pusher-bl" id="watch-secondary" hidden></button>
           <button type="button" class="pusher pusher-br" id="watch-adjust" hidden></button>
+          <button type="button" class="watch-favorite" id="watch-favorite" hidden></button>
         </div>
         <p id="watch-readout" class="sr-only"></p>
       </div>
@@ -164,9 +165,19 @@
         </div>
         <div class="wp-part" id="wp-timer" hidden>
           <form class="timer-set" id="timer-set" novalidate>
-            <label class="ts-field"><span>Minutes</span><input id="timer-min" name="min" type="number" inputmode="numeric" min="0" max="1440" step="1" autocomplete="off"></label>
-            <label class="ts-field"><span>Seconds</span><input id="timer-sec" name="sec" type="number" inputmode="numeric" min="0" max="59" step="1" autocomplete="off"></label>
-            <button class="btn btn-quiet" type="submit" id="timer-start">Start timer</button>
+            <p class="timer-help" id="timer-duration-help">Set a duration from 1 second to 24 hours. Blank fields count as zero.</p>
+            <div class="timer-duration-fields">
+              <label class="ts-field"><span>Hours</span><input id="timer-hours" name="hours" type="number" inputmode="numeric" min="0" max="24" step="1" autocomplete="off" aria-describedby="timer-duration-help timer-duration-error"></label>
+              <label class="ts-field"><span>Minutes</span><input id="timer-min" name="min" type="number" inputmode="numeric" min="0" max="1440" step="1" autocomplete="off" aria-describedby="timer-duration-help timer-duration-error"></label>
+              <label class="ts-field"><span>Seconds</span><input id="timer-sec" name="sec" type="number" inputmode="numeric" min="0" max="59" step="1" autocomplete="off" aria-describedby="timer-duration-help timer-duration-error"></label>
+            </div>
+            <output class="timer-draft" id="timer-duration-preview" for="timer-hours timer-min timer-sec" aria-live="off"></output>
+            <p class="timer-error" id="timer-duration-error" role="alert" hidden></p>
+            <div class="timer-form-actions">
+              <button class="btn btn-quiet" type="submit" id="timer-apply">Set duration</button>
+              <button class="btn btn-primary" type="submit" id="timer-start">Start timer</button>
+              <button class="btn btn-text" type="button" id="timer-restore" hidden>Restore length</button>
+            </div>
           </form>
           <p class="timer-ends" id="timer-ends" hidden></p>
           <div class="timer-run" id="timer-run" hidden>
@@ -176,6 +187,24 @@
           <div class="timer-quick" id="timer-quick" role="group" aria-label="Quick timers">
             <button type="button" class="chip chip-small" id="timer-focus" data-quick-ms="1500000" data-quick-label="Focus">Focus 25</button>
           </div>
+          <details class="timer-library">
+            <summary>Timer presets</summary>
+            <label class="ts-field">Saved preset<select id="timer-preset-select"></select></label>
+            <label class="ts-field">Preset name<input id="timer-preset-name" maxlength="26" autocomplete="off"></label>
+            <p class="timer-help">Save uses the duration in the fields above.</p>
+            <div class="timer-form-actions">
+              <button type="button" class="btn btn-quiet" id="timer-preset-load">Load duration</button>
+              <button type="button" class="btn btn-quiet" id="timer-preset-save">Save preset</button>
+              <button type="button" class="btn btn-quiet" id="timer-preset-copy">Save copy</button>
+              <button type="button" class="btn btn-primary" id="timer-preset-start">Start preset</button>
+              <button type="button" class="btn btn-text toggle" id="timer-preset-favorite" aria-pressed="false">Favorite on watch</button>
+              <button type="button" class="btn btn-text" id="timer-preset-remove">Remove preset</button>
+            </div>
+            <div class="timer-recent-settings" id="timer-recent-settings" hidden>
+              <label class="ts-field">Recent duration<select id="timer-recent-select"></select></label>
+              <button type="button" class="btn btn-text" id="timer-recent-remove">Forget duration</button>
+            </div>
+          </details>
           <p class="focus-count" id="focus-count" hidden></p>
           <ul class="extra-list" id="extra-list" aria-label="More timers" hidden></ul>
           <details class="extra-add" id="extra-add">
@@ -398,7 +427,7 @@
   <dl class="tb-grid">
     <div class="tb-cell tb-name"><dt>Drawing</dt><dd>SPHERE front door</dd></div>
     <div class="tb-cell"><dt>Owner</dt><dd>Caveman Focus</dd></div>
-    <div class="tb-cell"><dt>Revision</dt><dd>G, 4 Dec 2026 <button type="button" class="btn btn-text" id="whatsnew-open" aria-haspopup="dialog" aria-controls="whatsnew">What’s new</button></dd></div>
+    <div class="tb-cell"><dt>Revision</dt><dd>H, 4 Dec 2026 <button type="button" class="btn btn-text" id="whatsnew-open" aria-haspopup="dialog" aria-controls="whatsnew">What’s new</button></dd></div>
     <div class="tb-cell"><dt>Material</dt><dd>Public page. Private data stays in Cloud HQ.</dd></div>
     <div class="tb-cell"><dt>Scale</dt><dd>1 marker = 1 desk</dd></div>
     <div class="tb-cell tb-keys"><dt>Shortcuts</dt><dd><kbd>/</kbd> find a desk, <kbd>1</kbd>–<kbd>6</kbd> pick a desk, <kbd>Space</kbd> spin or stop, <kbd>T</kbd> Daylight Ops, <kbd>?</kbd> every shortcut <button type="button" class="btn btn-text" id="keys-open" aria-haspopup="dialog" aria-controls="keysheet">All shortcuts</button></dd></div>
@@ -432,6 +461,7 @@
   <table class="rev-table">
     <thead><tr><th scope="col">Rev</th><th scope="col">What changed</th><th scope="col">Date</th></tr></thead>
     <tbody>
+      <tr><th scope="row">H</th><td>Enter hours, minutes, and seconds, preview the duration, and save it before starting. Save named timer presets and pin a favorite to the watch.</td><td>4 Dec 2026</td></tr>
       <tr><th scope="row">G</th><td>The watch fits shorter phone screens and leaves space for notches and the Home indicator. Vertical swipes over the dial scroll the page. Long times and dates stay inside the digital display.</td><td>4 Dec 2026</td></tr>
       <tr><th scope="row">F</th><td>The dial is now a working watch: an analog face behind the sphere with moving hands, a digital display with the time and date, a stopwatch with laps and a countdown timer that sounds when it ends. Phones open on the whole watch face. Then: a lap list you can copy, type any timer length or add a minute, a sound switch and a 24-hour clock, watch keys W, S, L and X, short links like cavemanfocus.si/timer and /photos, and bigger tap targets on phones. Later the same day: a countdown ring on the bezel, Focus 25 with a break, extra named timers, Undo after a reset, a chime that repeats until you touch the page, Keep screen on, the time left in the masthead when you scroll away, and the page and watch working offline after one visit.</td><td>3 Dec 2026</td></tr>
       <tr><th scope="row">E</th><td>Daylight Ops, a light theme drawn like a whiteprint. Also new: a home desk that SPHERE opens on, when you last opened each desk, Copy link, a keyboard shortcut sheet, Let the sphere decide, today’s spin count, and an automatic check on every change.</td><td>3 Dec 2026</td></tr>
@@ -471,6 +501,6 @@
 
 <noscript><p class="noscript">The sphere needs JavaScript, but every desk is still one click away in the parts list.</p></noscript>
 
-<script type="module" src="site.js?v=69c7741bba"></script>
+<script type="module" src="site.js?v=54536d7474"></script>
 </body>
 </html>
