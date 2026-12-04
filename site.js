@@ -3,6 +3,8 @@
 // dashed hidden lines), runs the spin drive, and keeps the spin in step with
 // Spider 3.0 and other tabs. Rev E adds Daylight Ops, a home desk, last-opened
 // times, copy-link, a shortcut sheet, Let the sphere decide and spin stats.
+// Rev F turns the dial into a watch: analog face and hands, a digital display,
+// a stopwatch and a countdown timer.
 //
 // Contract with Spider (keep it): the <meta name="spider-sphere-site"> tag,
 // window.postMessage on channel "spider-sphere" (site sends hello/set, Spider
@@ -20,7 +22,7 @@ const LOCAL = 'sphereSpin';
 const CALM_KEY = 'sphereCalmMode';
 const THEME_KEY = 'sphereTheme';
 const PREFS_KEY = 'sphereFrontDoor';
-const REVISION = 'E';
+const REVISION = 'F';
 const TAU = Math.PI * 2;
 const DEG = Math.PI / 180;
 
@@ -363,6 +365,7 @@ lightQuery.addEventListener?.('change', (e) => { if (!storedTheme()) applyTheme(
 const canvas = $('#globe');
 const ctx = canvas.getContext('2d');
 const RING_K = 1.36;      // graduated ring radius, in sphere radii
+const SHOW_RING_NUMERALS = false;   // Rev F: the watch's hour batons own the edge of the dial
 const ORBIT_K = 1.17;     // construction orbit
 const HOME = { yaw: -4 * DEG, pitch: 0.36 };
 const DRIFT = (0.6 * TAU) / 60000;   // idle drift: 0.6 turns a minute, in radians per ms
@@ -573,6 +576,7 @@ function draw(now) {
   const lw = Math.max(1, 1.1 * sf);
   ctx.clearRect(0, 0, W, H);
 
+  drawDialFace(cx, cy);
   drawStars(now, cx, cy, R);
   drawShootingStar(now);
 
@@ -654,7 +658,7 @@ function draw(now) {
     ctx.stroke();
     // Numbers near the index mark are left out: the reading there says it
     const fromIndex = Math.abs(((((t.lon - yawDeg) % 360) + 540) % 360) - 180);
-    if (t.major && front && fromIndex > 20 && (!smallDial || t.lon % 60 === 0)) {
+    if (SHOW_RING_NUMERALS && t.major && front && fromIndex > 20 && (!smallDial || t.lon % 60 === 0)) {
       const lx = cx + qb[0] * R, ly = cy - qb[1] * R;
       const dx = lx - cx, dy = ly - cy, d = Math.hypot(dx, dy) || 1;
       const off = numSize * 0.95;
@@ -683,6 +687,8 @@ function draw(now) {
     ctx.fillRect(cx - plateW / 2, ry - plateH / 2, plateW, plateH);
     drawDigitsCentered(String(readingDeg()).padStart(3, '0') + '°', cx, ry + 1, readSize, PAL.accent);
   }
+
+  drawLcd(now, cx, cy);
 
   // Desks: numbered balloons with leader lines, hidden ones dashed
   const balloonR = Math.max(11, 13.5 * sf);
@@ -813,6 +819,519 @@ function draw(now) {
     ctx.globalAlpha = 1;
   });
   ctx.globalAlpha = 1;
+  drawHands(cx, cy);
+}
+
+// ------------------------------------------------------------------ the watch: local time, stopwatch and countdown in the dial square
+// The face, hands and digital display are drawn on the sphere canvas (hands on top, like a real watch).
+// The four corner pushers are buttons. Times come from Date.now(), so a reload or a locked phone
+// doesn't lose a running stopwatch or timer.
+const WATCH_KEY = 'sphereWatch';
+const WATCH_MODES = ['time', 'stopwatch', 'timer'];
+const MIN = 60000;
+const TIMER_STEPS = [30000, MIN, 2 * MIN, 3 * MIN, 5 * MIN, 10 * MIN, 15 * MIN, 20 * MIN, 25 * MIN, 30 * MIN, 45 * MIN, 60 * MIN, 90 * MIN, 120 * MIN];
+const watch = (() => {
+  const w = load(WATCH_KEY, null) || {};
+  const num = (v, d) => (Number.isFinite(Number(v)) ? Number(v) : d);
+  const sw = w.sw || {}, tm = w.tm || {};
+  const set = TIMER_STEPS.includes(num(tm.set, 0)) ? num(tm.set, 0) : 5 * MIN;
+  const swStart = num(sw.start, 0);
+  const tmEnd = num(tm.end, 0);
+  return {
+    mode: WATCH_MODES.includes(w.mode) ? w.mode : 'time',
+    sw: {
+      running: !!sw.running && swStart > 0,
+      start: swStart,
+      acc: Math.max(0, num(sw.acc, 0)),
+      laps: Array.isArray(sw.laps) ? sw.laps.filter((x) => Number.isFinite(x) && x >= 0).slice(-99) : [],
+    },
+    tm: {
+      set,
+      running: !!tm.running && tmEnd > 0,
+      end: tmEnd,
+      left: clamp(num(tm.left, set), 0, set),
+      done: !!tm.done,
+    },
+  };
+})();
+let watchAngles = { hourDeg: 0, minuteDeg: 0, secondDeg: 0 };
+let watchTimer = 0;
+let audioCtx = null;
+let wakeLock = null;
+const baseTitle = document.title;
+
+function saveWatch() { save(WATCH_KEY, watch); }
+function swElapsed(now = Date.now()) { return watch.sw.acc + (watch.sw.running ? Math.max(0, now - watch.sw.start) : 0); }
+function tmLeft(now = Date.now()) { return watch.tm.running ? Math.max(0, watch.tm.end - now) : watch.tm.left; }
+function tmIdle() { return !watch.tm.running && !watch.tm.done && watch.tm.left === watch.tm.set; }
+
+const two = (n) => String(n).padStart(2, '0');
+function fmtDur(ms, hundredths) {
+  ms = Math.max(0, ms);
+  const h = Math.floor(ms / 3600000), m = Math.floor(ms / 60000) % 60, s = Math.floor(ms / 1000) % 60;
+  let out = h ? `${h}:${two(m)}:${two(s)}` : `${two(m)}:${two(s)}`;
+  if (hundredths) out += '.' + two(Math.floor(ms / 10) % 100);
+  return out;
+}
+const countdown = (ms) => fmtDur(Math.ceil(ms / 1000) * 1000, false);
+const timeFmt = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+const dateFmt = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+function clockParts(d) {
+  let main = '', period = '';
+  for (const p of timeFmt.formatToParts(d)) {
+    if (p.type === 'dayPeriod') period = p.value.trim(); else main += p.value;
+  }
+  return { main: main.trim(), period };
+}
+
+// What the digital display shows right now: a big line, an optional AM/PM, and a small line.
+function watchLines(now = Date.now()) {
+  if (watch.mode === 'stopwatch') {
+    const laps = watch.sw.laps;
+    const n = laps.length;
+    const sub = n ? `Lap ${n}  ${fmtDur(laps[n - 1] - (n > 1 ? laps[n - 2] : 0), true)}` : 'Stopwatch';
+    return { main: fmtDur(swElapsed(now), true), period: '', sub };
+  }
+  if (watch.mode === 'timer') {
+    if (watch.tm.done) return { main: 'Time’s up', period: '', sub: `Timer ${countdown(watch.tm.set)}` };
+    const left = tmLeft(now);
+    const sub = watch.tm.running ? 'Timer running' : (left < watch.tm.set ? 'Timer paused' : 'Timer');
+    return { main: countdown(left), period: '', sub };
+  }
+  const d = new Date(now);
+  const c = clockParts(d);
+  return { main: c.main, period: c.period, sub: dateFmt.format(d) };
+}
+
+// Sound: three short beeps, three times. Browsers only allow it after a tap, so a pusher primes it.
+function primeAudio() {
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    audioCtx = audioCtx || new AC();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+  } catch (e) { audioCtx = null; }
+}
+function chime() {
+  if (!audioCtx) return;
+  try {
+    const t0 = audioCtx.currentTime + 0.05;
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) {
+      const at = t0 + i * 1.1 + j * 0.2;
+      const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = 1046.5;
+      gain.gain.setValueAtTime(0.0001, at);
+      gain.gain.exponentialRampToValueAtTime(0.28, at + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.13);
+      osc.connect(gain).connect(audioCtx.destination);
+      osc.start(at);
+      osc.stop(at + 0.15);
+    }
+  } catch (e) { /* no sound, the display still says it */ }
+}
+
+// Keep the screen awake while a stopwatch or timer runs, so a phone on the wrist doesn't sleep.
+async function syncWakeLock() {
+  const want = (watch.sw.running || watch.tm.running) && !document.hidden && 'wakeLock' in navigator;
+  try {
+    if (want && !wakeLock) {
+      const lock = await navigator.wakeLock.request('screen');
+      wakeLock = lock;
+      lock.addEventListener?.('release', () => { if (wakeLock === lock) wakeLock = null; });
+    } else if (!want && wakeLock) {
+      const lock = wakeLock;
+      wakeLock = null;
+      await lock.release();
+    }
+  } catch (e) { wakeLock = null; }
+}
+
+function finishTimer(sound) {
+  watch.tm.running = false;
+  watch.tm.left = 0;
+  watch.tm.done = true;
+  saveWatch();
+  if (sound) chime();
+  navigator.vibrate?.([220, 120, 220, 120, 220]);
+  document.title = `Time’s up: ${baseTitle}`;
+  if (sound) toast('Time’s up.', 5000);
+  announce('Timer done. Time’s up.');
+  renderWatch();
+  syncWakeLock();
+}
+function checkTimer(sound = true) {
+  if (watch.tm.running && Date.now() >= watch.tm.end) finishTimer(sound);
+}
+function clearDone() {
+  if (!watch.tm.done) return;
+  watch.tm.done = false;
+  document.title = baseTitle;
+}
+
+const ICONS = {
+  time: '<circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/>',
+  stopwatch: '<circle cx="12" cy="13.5" r="7"/><path d="M12 13.5V10M10 3h4M12 3v3.5M18 6.5l1.5-1.5"/>',
+  timer: '<path d="M7 3h10M7 21h10M8 3v3.5L12 12l-4 5.5V21M16 3v3.5L12 12l4 5.5V21"/>',
+  play: '<path d="M8.5 5.5v13l10-6.5z" fill="currentColor" stroke="none"/>',
+  pause: '<path d="M9 5.5v13M15 5.5v13" stroke-width="3"/>',
+  stop: '<rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor" stroke="none"/>',
+  lap: '<path d="M6.5 21V4M6.5 4.5h11l-2.5 4 2.5 4h-11"/>',
+  reset: '<path d="M5.5 12a6.5 6.5 0 1 0 2-4.7"/><path d="M4.5 4v4.5H9"/>',
+  minus: '<path d="M6 12h12"/>',
+  plus: '<path d="M12 6v12M6 12h12"/>',
+};
+const MODE_NAMES = { time: 'Time', stopwatch: 'Stopwatch', timer: 'Timer' };
+function setPusher(btn, show, icon, label, opts = {}) {
+  btn.hidden = !show;
+  if (!show) return;
+  if (btn.dataset.icon !== icon) {
+    btn.innerHTML = `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${ICONS[icon]}</svg>`;
+    btn.dataset.icon = icon;
+  }
+  btn.setAttribute('aria-label', label);
+  btn.dataset.tip = opts.tip || label;
+  btn.classList.toggle('is-go', !!opts.go);
+  btn.classList.toggle('is-hot', !!opts.hot);
+}
+
+const watchEl = $('#watch');
+const wMode = $('#watch-mode'), wPrimary = $('#watch-primary'), wSecondary = $('#watch-secondary'), wAdjust = $('#watch-adjust');
+function renderWatch() {
+  const mode = watch.mode;
+  const next = WATCH_MODES[(WATCH_MODES.indexOf(mode) + 1) % WATCH_MODES.length];
+  watchEl.dataset.mode = mode;
+  setPusher(wMode, true, mode, `Watch mode: ${MODE_NAMES[mode]}. Press for ${MODE_NAMES[next].toLowerCase()}.`, { tip: `${MODE_NAMES[mode]} (next: ${MODE_NAMES[next].toLowerCase()})` });
+  if (mode === 'stopwatch') {
+    const sw = watch.sw, hasTime = swElapsed() > 0;
+    setPusher(wPrimary, true, sw.running ? 'stop' : 'play', sw.running ? 'Stop the stopwatch' : (hasTime ? 'Resume the stopwatch' : 'Start the stopwatch'), { go: !sw.running, hot: sw.running, tip: sw.running ? 'Stop' : (hasTime ? 'Resume' : 'Start') });
+    setPusher(wSecondary, sw.running || hasTime, sw.running ? 'lap' : 'reset', sw.running ? 'Record a lap' : 'Reset the stopwatch', { tip: sw.running ? 'Lap' : 'Reset' });
+    setPusher(wAdjust, false);
+  } else if (mode === 'timer') {
+    const tm = watch.tm, idle = tmIdle();
+    const primaryIcon = tm.running ? 'pause' : 'play';
+    const primaryLabel = tm.done ? 'Start the timer again' : tm.running ? 'Pause the timer' : (idle ? `Start a ${countdown(tm.set)} timer` : 'Resume the timer');
+    setPusher(wPrimary, true, primaryIcon, primaryLabel, { go: !tm.running, hot: tm.running, tip: tm.done ? 'Again' : tm.running ? 'Pause' : (idle ? 'Start' : 'Resume') });
+    if (idle) {
+      setPusher(wSecondary, true, 'minus', 'Shorter timer', { tip: 'Shorter' });
+      setPusher(wAdjust, true, 'plus', 'Longer timer', { tip: 'Longer' });
+      wSecondary.disabled = tm.set <= TIMER_STEPS[0];
+      wAdjust.disabled = tm.set >= TIMER_STEPS[TIMER_STEPS.length - 1];
+    } else {
+      setPusher(wSecondary, true, 'reset', 'Reset the timer', { tip: 'Reset' });
+      setPusher(wAdjust, false);
+      wSecondary.disabled = false;
+    }
+  } else {
+    setPusher(wPrimary, false);
+    setPusher(wSecondary, false);
+    setPusher(wAdjust, false);
+  }
+  if (mode !== 'timer') { wSecondary.disabled = false; wAdjust.disabled = false; }
+  updateWatchReadout();
+  wake();
+}
+function updateWatchReadout(now = Date.now()) {
+  const l = watchLines(now);
+  $('#watch-readout').textContent = `${MODE_NAMES[watch.mode]}: ${l.main}${l.period ? ' ' + l.period : ''}, ${l.sub}`;
+}
+
+function scheduleWatch() {
+  clearTimeout(watchTimer);
+  const fast = watch.mode === 'stopwatch' && watch.sw.running;
+  const delay = fast ? 100 : 1000 - (Date.now() % 1000) + 8;
+  watchTimer = setTimeout(watchTick, delay);
+}
+function watchTick() {
+  checkTimer();
+  updateWatchReadout();
+  if (!motionOK()) wake();   // with motion on, the sphere loop already redraws every frame
+  scheduleWatch();
+}
+
+function stepTimer(dir) {
+  if (!tmIdle()) return;
+  const i = TIMER_STEPS.indexOf(watch.tm.set);
+  const j = clamp((i < 0 ? 4 : i) + dir, 0, TIMER_STEPS.length - 1);
+  watch.tm.set = TIMER_STEPS[j];
+  watch.tm.left = watch.tm.set;
+  saveWatch();
+  renderWatch();
+}
+
+wMode.addEventListener('click', () => {
+  primeAudio();
+  const next = WATCH_MODES[(WATCH_MODES.indexOf(watch.mode) + 1) % WATCH_MODES.length];
+  watch.mode = next;
+  saveWatch();
+  renderWatch();
+  scheduleWatch();
+  announce(`${MODE_NAMES[next]} mode.`);
+});
+wPrimary.addEventListener('click', () => {
+  primeAudio();
+  const now = Date.now();
+  if (watch.mode === 'stopwatch') {
+    const sw = watch.sw;
+    if (sw.running) { sw.acc = swElapsed(now); sw.running = false; announce(`Stopwatch stopped at ${fmtDur(sw.acc, true)}.`); }
+    else { sw.start = now; sw.running = true; announce('Stopwatch running.'); }
+  } else if (watch.mode === 'timer') {
+    const tm = watch.tm;
+    if (tm.running) { tm.left = tmLeft(now); tm.running = false; announce(`Timer paused with ${countdown(tm.left)} left.`); }
+    else {
+      if (tm.done || tm.left <= 0) { clearDone(); tm.left = tm.set; }
+      tm.end = now + tm.left;
+      tm.running = true;
+      announce(`Timer running: ${countdown(tm.left)}.`);
+    }
+  }
+  saveWatch();
+  renderWatch();
+  scheduleWatch();
+  syncWakeLock();
+});
+wSecondary.addEventListener('click', () => {
+  primeAudio();
+  if (watch.mode === 'stopwatch') {
+    const sw = watch.sw;
+    if (sw.running) {
+      sw.laps.push(swElapsed());
+      if (sw.laps.length > 99) sw.laps.shift();
+      announce(`Lap ${sw.laps.length}.`);
+    } else { sw.acc = 0; sw.laps = []; announce('Stopwatch reset.'); }
+  } else if (watch.mode === 'timer') {
+    if (tmIdle()) { stepTimer(-1); return; }
+    clearDone();
+    watch.tm.running = false;
+    watch.tm.left = watch.tm.set;
+    announce(`Timer reset to ${countdown(watch.tm.set)}.`);
+  }
+  saveWatch();
+  renderWatch();
+  scheduleWatch();
+  syncWakeLock();
+});
+wAdjust.addEventListener('click', () => { primeAudio(); stepTimer(1); });
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) { checkTimer(); renderWatch(); scheduleWatch(); }
+  syncWakeLock();
+});
+
+// --- drawing the watch on the canvas
+
+// The face goes behind everything: a round dial with a minute track, twelve batons and a wordmark.
+function drawDialFace(cx, cy) {
+  const fr = S * 0.5;
+  const face = ctx.createRadialGradient(cx, cy - fr * 0.25, fr * 0.1, cx, cy, fr);
+  if (theme === 'light') { face.addColorStop(0, 'rgba(255, 255, 255, 0.96)'); face.addColorStop(1, 'rgba(225, 233, 243, 0.98)'); }
+  else { face.addColorStop(0, 'rgba(22, 55, 89, 0.6)'); face.addColorStop(1, 'rgba(6, 19, 33, 0.92)'); }
+  ctx.fillStyle = face;
+  ctx.beginPath();
+  ctx.arc(cx, cy, fr, 0, TAU);
+  ctx.fill();
+  const lw = Math.max(1, 1.1 * sf);
+  ctx.lineWidth = lw;
+  ctx.strokeStyle = ink(0.3);
+  ctx.beginPath();
+  ctx.arc(cx, cy, fr - lw, 0, TAU);
+  ctx.stroke();
+  ctx.strokeStyle = ink(0.12);
+  ctx.beginPath();
+  ctx.arc(cx, cy, fr * 0.905, 0, TAU);
+  ctx.stroke();
+  // Minute track
+  ctx.strokeStyle = ink(0.42);
+  ctx.lineWidth = Math.max(1, 0.9 * sf);
+  ctx.beginPath();
+  for (let i = 0; i < 60; i++) {
+    if (i % 5 === 0) continue;
+    const a = (i / 60) * TAU, sa = Math.sin(a), ca = Math.cos(a);
+    ctx.moveTo(cx + sa * fr * 0.915, cy - ca * fr * 0.915);
+    ctx.lineTo(cx + sa * fr * 0.955, cy - ca * fr * 0.955);
+  }
+  ctx.stroke();
+  // Hour batons (twelve gets two thin straw batons, like a watch's top marker)
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * TAU, sa = Math.sin(a), ca = Math.cos(a);
+    if (i === 0) {
+      ctx.strokeStyle = PAL.accent;
+      ctx.lineWidth = Math.max(2, 3 * sf);
+      for (const off of [-0.022, 0.022]) {
+        ctx.beginPath();
+        ctx.moveTo(cx + off * S, cy - fr * 0.88);
+        ctx.lineTo(cx + off * S, cy - fr * 0.96);
+        ctx.stroke();
+      }
+      continue;
+    }
+    const r1 = fr * (i % 3 === 0 ? 0.8 : 0.84);
+    ctx.strokeStyle = ink(theme === 'light' ? 0.85 : 0.8);
+    ctx.lineWidth = Math.max(2.5, (i % 3 === 0 ? 5 : 3.6) * sf);
+    ctx.beginPath();
+    ctx.moveTo(cx + sa * r1, cy - ca * r1);
+    ctx.lineTo(cx + sa * fr * 0.955, cy - ca * fr * 0.955);
+    ctx.stroke();
+  }
+  ctx.lineCap = 'butt';
+  // Wordmark above six
+  const wm = Math.max(10, Math.round(S * 0.034));
+  ctx.font = `800 ${wm}px "Big Shoulders Display", "Arial Narrow", sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = ink(0.45);
+  if ('letterSpacing' in ctx) ctx.letterSpacing = `${(wm * 0.18).toFixed(1)}px`;
+  ctx.fillText('SPHERE', cx, cy + fr * 0.74);
+  if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+}
+
+// Text with fixed-width digits, so the display doesn't shimmy as numbers change.
+function drawFixedText(text, x, y, size, color, align = 'center') {
+  ctx.fillStyle = color;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const adv = (ch) => (/[0-9]/.test(ch) ? size * 0.5 : ch === ':' || ch === '.' ? size * 0.24 : ctx.measureText(ch).width);
+  const total = [...text].reduce((w, ch) => w + adv(ch), 0);
+  let px = align === 'center' ? x - total / 2 : align === 'right' ? x - total : x;
+  for (const ch of text) {
+    const w = adv(ch);
+    ctx.fillText(ch, px + w / 2, y);
+    px += w;
+  }
+  return total;
+}
+
+// The digital display sits between twelve o'clock and the sphere.
+function drawLcd(now, cx, cy) {
+  const lines = watchLines();
+  const w = S * 0.42, h = S * 0.135;
+  const x = cx - w / 2, y = cy - S * 0.44;
+  const done = watch.mode === 'timer' && watch.tm.done;
+  const flash = done && motionOK() && Math.floor(now / 500) % 2 === 0;
+  ctx.fillStyle = theme === 'light' ? 'rgba(255, 255, 255, 0.97)' : 'rgba(4, 15, 27, 0.92)';
+  ctx.strokeStyle = done ? PAL.accent : ink(0.34);
+  ctx.lineWidth = Math.max(1, (done ? 1.8 : 1.1) * sf);
+  const r = Math.max(4, S * 0.016);
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(x, y, w, h, r); else ctx.rect(x, y, w, h);
+  ctx.fill();
+  ctx.stroke();
+  const mainSize = clamp(Math.round(S * 0.066), 18, 46);
+  const subSize = clamp(Math.round(S * 0.032), 11, 20);
+  const mainY = y + h * 0.4, subY = y + h * 0.79;
+  const mainInk = flash ? PAL.accent : (theme === 'light' ? '#12355b' : '#e8eff4');
+  ctx.font = `700 ${mainSize}px "Big Shoulders Display", "Arial Narrow", sans-serif`;
+  if (lines.period) {
+    const periodSize = Math.round(mainSize * 0.5);
+    const mainW = [...lines.main].reduce((a, ch) => a + (/[0-9]/.test(ch) ? mainSize * 0.5 : ch === ':' ? mainSize * 0.24 : ctx.measureText(ch).width), 0);
+    ctx.font = `700 ${periodSize}px "Atkinson Hyperlegible", system-ui, sans-serif`;
+    const pw = ctx.measureText(lines.period).width;
+    const gap = mainSize * 0.18;
+    const left = cx - (mainW + gap + pw) / 2;
+    ctx.font = `700 ${mainSize}px "Big Shoulders Display", "Arial Narrow", sans-serif`;
+    drawFixedText(lines.main, left, mainY, mainSize, mainInk, 'left');
+    ctx.font = `700 ${periodSize}px "Atkinson Hyperlegible", system-ui, sans-serif`;
+    ctx.fillStyle = ink(0.75);
+    ctx.textAlign = 'left';
+    ctx.fillText(lines.period, left + mainW + gap, mainY + mainSize * 0.12);
+  } else if (/[0-9]/.test(lines.main)) {
+    drawFixedText(lines.main, cx, mainY, mainSize, mainInk);
+  } else {
+    ctx.fillStyle = mainInk;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(lines.main, cx, mainY);
+  }
+  ctx.font = `700 ${subSize}px "Atkinson Hyperlegible", system-ui, sans-serif`;
+  ctx.fillStyle = ink(0.72);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(lines.sub, cx, subY);
+  // A straw dot in the corner while something runs in the background
+  if ((watch.sw.running && watch.mode !== 'stopwatch') || (watch.tm.running && watch.mode !== 'timer')) {
+    ctx.fillStyle = PAL.accent;
+    ctx.beginPath();
+    ctx.arc(x + w - r - 3 * sf, y + r + 3 * sf, Math.max(2.5, 3 * sf), 0, TAU);
+    ctx.fill();
+  }
+}
+
+// Hands on top of everything. The seconds hand sweeps; in calm mode it ticks once a second.
+function drawHand(cx, cy, angle, len, tail, width, fill, edge, lume) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(angle);
+  ctx.beginPath();
+  ctx.moveTo(-width / 2, tail);
+  ctx.lineTo(-width * 0.34, -len + width * 0.9);
+  ctx.quadraticCurveTo(0, -len - width * 0.25, width * 0.34, -len + width * 0.9);
+  ctx.lineTo(width / 2, tail);
+  ctx.closePath();
+  ctx.fillStyle = fill;
+  ctx.fill();
+  ctx.lineWidth = Math.max(1, width * 0.16);
+  ctx.strokeStyle = edge;
+  ctx.stroke();
+  if (lume) {
+    ctx.shadowColor = 'transparent';
+    ctx.strokeStyle = lume;
+    ctx.lineWidth = Math.max(1, width * 0.28);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(0, -len * 0.5);
+    ctx.lineTo(0, -len + width * 1.2);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+function drawHands(cx, cy) {
+  const t = Date.now();
+  const d = new Date(t);
+  const sweep = motionOK();
+  const sec = d.getSeconds() + (sweep ? d.getMilliseconds() / 1000 : 0);
+  const min = d.getMinutes() + sec / 60;
+  const hr = (d.getHours() % 12) + min / 60;
+  const aH = (hr / 12) * TAU, aM = (min / 60) * TAU, aS = (sec / 60) * TAU;
+  watchAngles = { hourDeg: aH / DEG, minuteDeg: aM / DEG, secondDeg: aS / DEG };
+  const light = theme === 'light';
+  const fill = light ? '#12355b' : '#eef3f7';
+  const edge = light ? '#ffffff' : '#0b1f33';
+  ctx.save();
+  ctx.shadowColor = light ? 'rgba(18, 53, 91, 0.28)' : 'rgba(0, 0, 0, 0.5)';
+  ctx.shadowBlur = 6 * sf;
+  ctx.shadowOffsetY = 2 * sf;
+  drawHand(cx, cy, aH, S * 0.235, S * 0.04, Math.max(5, S * 0.03), fill, edge, PAL.accent);
+  drawHand(cx, cy, aM, S * 0.37, S * 0.05, Math.max(4, S * 0.022), fill, edge, PAL.accent);
+  // Seconds: a thin straw needle with a counterweight and a ring near the tip
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(aS);
+  ctx.strokeStyle = PAL.accent;
+  ctx.lineCap = 'round';
+  ctx.lineWidth = Math.max(1.4, S * 0.0055);
+  ctx.beginPath();
+  ctx.moveTo(0, S * 0.085);
+  ctx.lineTo(0, -S * 0.43);
+  ctx.stroke();
+  ctx.lineWidth = Math.max(1.4, S * 0.005);
+  ctx.beginPath();
+  ctx.arc(0, -S * 0.355, Math.max(3, S * 0.012), 0, TAU);
+  ctx.stroke();
+  ctx.fillStyle = PAL.accent;
+  ctx.beginPath();
+  ctx.arc(0, S * 0.07, Math.max(3, S * 0.011), 0, TAU);
+  ctx.fill();
+  ctx.restore();
+  ctx.restore();
+  // Center cap
+  ctx.fillStyle = fill;
+  ctx.beginPath();
+  ctx.arc(cx, cy, Math.max(4, S * 0.02), 0, TAU);
+  ctx.fill();
+  ctx.fillStyle = PAL.accent;
+  ctx.beginPath();
+  ctx.arc(cx, cy, Math.max(2, S * 0.009), 0, TAU);
+  ctx.fill();
 }
 
 // ------------------------------------------------------------------ animation loop (sleeps when nothing moves)
@@ -1511,6 +2030,15 @@ window.sphereSite = {
   focusBeacon: (id) => selectDesk(id, { source: 'api' }),
   beacons: () => DESKS.map((d) => ({ id: d.id, name: d.name, url: d.url })),
   revision: REVISION,
+  watchState: () => {
+    const l = watchLines();
+    return {
+      mode: watch.mode, text: l.main, period: l.period, sub: l.sub,
+      ...watchAngles,
+      stopwatch: { running: watch.sw.running, elapsed: swElapsed(), laps: watch.sw.laps.slice() },
+      timer: { running: watch.tm.running, left: tmLeft(), set: watch.tm.set, done: watch.tm.done },
+    };
+  },
 };
 
 // ------------------------------------------------------------------ boot
@@ -1523,6 +2051,10 @@ renderStats();
 renderHome();
 renderOpened();
 renderLockCard();
+checkTimer(false);
+renderWatch();
+scheduleWatch();
+syncWakeLock();
 probeSpiderBridge();
 if (!applyHash()) {
   const start = prefs.home || (prefs.visits > 1 ? prefs.last : null);

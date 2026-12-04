@@ -116,26 +116,34 @@
           aria-describedby="dial-caption">
           Six desks: Tasks, Notes, Links, Photos, Workbench and the full workspace. Every one is listed in the parts list below.
         </canvas>
-        <div class="dial-tools" role="group" aria-label="Sphere view">
-          <button type="button" class="tool" id="cam-zoom-in" aria-label="Zoom in" data-tip="Zoom in">
-            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"/></svg>
-          </button>
-          <button type="button" class="tool" id="cam-zoom-out" aria-label="Zoom out" data-tip="Zoom out">
-            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h14"/></svg>
-          </button>
-          <button type="button" class="tool" id="cam-reset" aria-label="Recenter the sphere" data-tip="Recenter (R)">
-            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="7"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>
-          </button>
-          <button type="button" class="tool" id="cam-labels" aria-pressed="true" aria-label="Desk names on the sphere" data-tip="Desk names">
-            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h10M4 12h16M4 17h7"/></svg>
-          </button>
+        <div class="watch" id="watch" data-mode="time" role="group" aria-label="Watch">
+          <button type="button" class="pusher pusher-tl" id="watch-mode"></button>
+          <button type="button" class="pusher pusher-tr" id="watch-primary" hidden></button>
+          <button type="button" class="pusher pusher-bl" id="watch-secondary" hidden></button>
+          <button type="button" class="pusher pusher-br" id="watch-adjust" hidden></button>
         </div>
+        <p id="watch-readout" class="sr-only"></p>
+      </div>
+      <div class="dial-tools" role="group" aria-label="Sphere view">
+        <button type="button" class="tool" id="cam-zoom-in" aria-label="Zoom in" data-tip="Zoom in">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"/></svg>
+        </button>
+        <button type="button" class="tool" id="cam-zoom-out" aria-label="Zoom out" data-tip="Zoom out">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h14"/></svg>
+        </button>
+        <button type="button" class="tool" id="cam-reset" aria-label="Recenter the sphere" data-tip="Recenter (R)">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="7"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>
+        </button>
+        <button type="button" class="tool" id="cam-labels" aria-pressed="true" aria-label="Desk names on the sphere" data-tip="Desk names">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h10M4 12h16M4 17h7"/></svg>
+        </button>
       </div>
       <div class="lock-card" id="lock-card"></div>
       <figcaption id="dial-caption" class="dial-hint">
         <span class="hint-pointer">Drag to turn the sphere. Click a numbered marker to pick a desk, double-click to open it.</span>
         <span class="hint-touch">Swipe sideways to turn the sphere. Tap a numbered marker to pick a desk.</span>
         <span class="hint-keys">Keys <kbd>1</kbd>–<kbd>6</kbd> pick a desk.</span>
+        <span class="hint-watch">The corner buttons run the stopwatch and timer.</span>
       </figcaption>
       <p id="globe-sr" class="sr-only" aria-live="polite"></p>
     </figure>
@@ -316,7 +324,7 @@
   <dl class="tb-grid">
     <div class="tb-cell tb-name"><dt>Drawing</dt><dd>SPHERE front door</dd></div>
     <div class="tb-cell"><dt>Owner</dt><dd>Caveman Focus</dd></div>
-    <div class="tb-cell"><dt>Revision</dt><dd>E, 3 Dec 2026 <button type="button" class="btn btn-text" id="whatsnew-open" aria-haspopup="dialog" aria-controls="whatsnew">What’s new</button></dd></div>
+    <div class="tb-cell"><dt>Revision</dt><dd>F, 3 Dec 2026 <button type="button" class="btn btn-text" id="whatsnew-open" aria-haspopup="dialog" aria-controls="whatsnew">What’s new</button></dd></div>
     <div class="tb-cell"><dt>Material</dt><dd>Public page. Private data stays in Cloud HQ.</dd></div>
     <div class="tb-cell"><dt>Scale</dt><dd>1 marker = 1 desk</dd></div>
     <div class="tb-cell tb-keys"><dt>Shortcuts</dt><dd><kbd>/</kbd> find a desk, <kbd>1</kbd>–<kbd>6</kbd> pick a desk, <kbd>Space</kbd> spin or stop, <kbd>T</kbd> Daylight Ops, <kbd>?</kbd> every shortcut <button type="button" class="btn btn-text" id="keys-open" aria-haspopup="dialog" aria-controls="keysheet">All shortcuts</button></dd></div>
@@ -349,6 +357,7 @@
   <table class="rev-table">
     <thead><tr><th scope="col">Rev</th><th scope="col">What changed</th><th scope="col">Date</th></tr></thead>
     <tbody>
+      <tr><th scope="row">F</th><td>The dial is now a working watch: an analog face behind the sphere with moving hands, a digital display with the time and date, a stopwatch with laps and a countdown timer that sounds when it ends. Phones open on the whole watch face.</td><td>3 Dec 2026</td></tr>
       <tr><th scope="row">E</th><td>Daylight Ops, a light theme drawn like a whiteprint. Also new: a home desk that SPHERE opens on, when you last opened each desk, Copy link, a keyboard shortcut sheet, Let the sphere decide, today’s spin count, and an automatic check on every change.</td><td>3 Dec 2026</td></tr>
       <tr><th scope="row">D</th><td>Rebuilt the front door: a clearer first screen with one main button, a sphere you can read like a dial, a parts list of desks, named spin speeds, a phone layout with the button in reach, plain-English answers, fonts served from this site, icons, link previews, and a page for wrong turns.</td><td>3 Dec 2026</td></tr>
       <tr><th scope="row">C</th><td>The orbital workspace: six beacons, the Spin Drive and Quick Jump.</td><td>3 Dec 2026</td></tr>

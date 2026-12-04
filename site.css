@@ -354,12 +354,10 @@ kbd {
 }
 #globe.dragging { cursor: grabbing; }
 #globe.pointing { cursor: pointer; }
+/* The sphere's view tools sit in a row under the watch square */
 .dial-tools {
-  position: absolute;
-  right: 0;
-  bottom: 8%;
   display: flex;
-  flex-direction: column;
+  justify-content: center;
   gap: var(--s2);
 }
 .tool {
@@ -380,9 +378,10 @@ kbd {
   /* word label for each icon tool */
   content: attr(data-tip);
   position: absolute;
-  right: calc(100% + 8px);
-  top: 50%;
-  transform: translateY(-50%);
+  left: 50%;
+  top: calc(100% + 8px);
+  transform: translateX(-50%);
+  z-index: 2;
   padding: 4px 8px;
   font-size: var(--fs-1);
   white-space: nowrap;
@@ -397,6 +396,66 @@ kbd {
 @media (hover: hover) {
   .tool:hover { color: var(--chalk); border-color: var(--chalk-2); }
   .tool:hover::after { opacity: 1; }
+}
+
+/* The watch: four pushers in the corners of the square, outside the round face.
+   The face, hands and digital display are drawn on the canvas under them. */
+.watch { position: absolute; inset: 0; pointer-events: none; }
+.pusher {
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  color: var(--chalk);
+  background: color-mix(in srgb, var(--ground-2) 94%, transparent);
+  border: 1px solid var(--line-2);
+  border-radius: 50%;
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  box-shadow: 0 1px 0 var(--line);
+}
+.pusher[hidden] { display: none; }
+.pusher .icon { width: 22px; height: 22px; }
+.pusher-tl { top: 0; left: 0; }
+.pusher-tr { top: 0; right: 0; }
+.pusher-bl { bottom: 0; left: 0; }
+.pusher-br { bottom: 0; right: 0; }
+.pusher.is-go { background: var(--straw); border-color: var(--straw); color: var(--on-straw); }
+.pusher.is-hot { border-color: var(--straw); color: var(--accent-ink); }
+.pusher::after {
+  content: attr(data-tip);
+  position: absolute;
+  top: calc(100% + 6px);
+  padding: 3px 8px;
+  font-size: var(--fs-1);
+  font-weight: 700;
+  white-space: nowrap;
+  color: var(--ground);
+  background: var(--chalk);
+  border-radius: 3px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--fast) var(--ease);
+}
+.pusher-tl::after, .pusher-bl::after { left: 0; }
+.pusher-tr::after, .pusher-br::after { right: 0; }
+.pusher-bl::after, .pusher-br::after { top: auto; bottom: calc(100% + 6px); }
+.pusher:focus-visible::after { opacity: 1; }
+@media (hover: hover) {
+  .pusher:hover { border-color: var(--chalk-2); }
+  .pusher.is-go:hover { background: var(--straw-hi); border-color: var(--straw-hi); }
+  .pusher:hover::after { opacity: 1; }
+}
+@media (min-width: 901px) {
+  .pusher { width: 52px; height: 52px; }
+  .pusher .icon { width: 24px; height: 24px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not(.calm) .pusher:active { transform: translateY(1px); }
 }
 
 .lock-card {
@@ -438,6 +497,7 @@ kbd {
 .dial-hint .hint-touch { display: none; }
 @media (pointer: coarse) {
   .dial-hint .hint-pointer, .dial-hint .hint-keys { display: none; }
+  .dial-hint .hint-watch { display: block; margin-top: var(--s1); }
   .dial-hint .hint-touch { display: inline; }
   .key-hint { display: none; }
 }
@@ -871,6 +931,8 @@ dialog::backdrop { background: rgba(5, 14, 25, 0.72); }
   .hero-copy { max-width: none; }
   .lede { max-width: 34ch; }
   .dial-stage { max-width: 600px; }
+  /* Phones and tablets open on the whole watch face; the intro follows it */
+  .hero > .dial { order: -1; width: 100%; }
   .step-list { grid-template-columns: 1fr; gap: var(--s5); }
   .step-list li { grid-template-columns: 3rem 1fr; column-gap: var(--s3); }
   .step-list li::before { grid-row: span 2; font-size: 2.75rem; margin: 0; }
@@ -902,7 +964,7 @@ dialog::backdrop { background: rgba(5, 14, 25, 0.72); }
 }
 @media (max-width: 640px) {
   /* Phone: keep the hero short enough that the sphere peeks above the fold */
-  .hero { padding-top: var(--s5); gap: var(--s5); }
+  .hero { padding-top: var(--s3); gap: var(--s5); }
   .hero-copy { gap: var(--s4); }
   .lede { font-size: 1.1875rem; }
   .signin-note { margin-top: calc(-1 * var(--s2)); }
@@ -925,7 +987,6 @@ dialog::backdrop { background: rgba(5, 14, 25, 0.72); }
   .lock-card { flex-wrap: wrap; padding: var(--s4); }
   .lock-actions { padding-left: 0; }
   .lock-small { width: 100%; margin-left: calc(-1 * var(--s2)); margin-right: 0; }
-  .dial-tools { bottom: 0; }
   .rpm-readout output { font-size: 4.25rem; }
 }
 @media (max-width: 420px) {
