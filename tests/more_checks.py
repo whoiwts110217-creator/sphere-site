@@ -490,3 +490,93 @@ def run3b(browser, BASE, OUT, check, SITE):
     page.goto(BASE, wait_until="networkidle")
     check("desktop: the footer still lists the keyboard shortcuts", page.evaluate("getComputedStyle(document.querySelector('.tb-keys')).display") != "none")
     ctx.close()
+
+
+def run3c(browser, BASE, OUT, check, SITE):
+    state = lambda page: page.evaluate("window.sphereSite.watchState()")
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800}, color_scheme="dark")
+    page = ctx.new_page()
+    page.goto(BASE + "#stopwatch", wait_until="networkidle")
+    page.wait_for_timeout(300)
+    page.click("#watch-primary")
+    page.wait_for_timeout(1300)
+    title = page.title()
+    check("stopwatch: the tab title shows the running time", title.startswith("Stopwatch 00:01 · "), title)
+    page.evaluate("window.scrollTo(0, document.querySelector('#desks').offsetTop)")
+    page.wait_for_timeout(500)
+    chip = page.inner_text("#mast-watch-text") if page.is_visible("#mast-watch") else ""
+    page.click("#mast-watch")
+    page.wait_for_timeout(900)
+    back = page.evaluate("(() => { const r = document.getElementById('globe').getBoundingClientRect(); return r.top < innerHeight && r.bottom > 0; })()")
+    check("masthead: scrolled away, it shows the running stopwatch, and a tap brings the watch back", chip.startswith("00:0") and back, chip)
+    page.click("#watch-primary")
+    ctx.close()
+
+    fits = []
+    for w, h in ((320, 640), (390, 844)):
+        ctx = browser.new_context(viewport={"width": w, "height": h}, device_scale_factor=2, has_touch=True, is_mobile=True, color_scheme="dark")
+        page = ctx.new_page()
+        page.goto(BASE + "#timer-10", wait_until="networkidle")
+        page.wait_for_timeout(300)
+        page.tap("#watch-primary")
+        page.evaluate("window.scrollTo(0, 1600)")
+        page.wait_for_timeout(500)
+        fits.append((w, page.is_visible("#mast-watch"), page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth"),
+                     page.evaluate("Math.round(document.querySelector('.masthead-actions').getBoundingClientRect().right)")))
+        page.screenshot(path=str(OUT / f"mast-watch-{w}.png"))
+        ctx.close()
+    check("masthead: the running timer fits the masthead on small phones", all(s and o <= 0 and r <= w for w, s, o, r in fits), json.dumps(fits))
+
+    # When time's up, the watch shows it even if it was on the clock
+    ctx = browser.new_context(viewport={"width": 390, "height": 844}, color_scheme="dark")
+    page = ctx.new_page()
+    page.goto(BASE + "#timer", wait_until="networkidle")
+    page.fill("#timer-min", "0")
+    page.fill("#timer-sec", "1")
+    page.click("#timer-start")
+    page.click("#watch-mode")
+    page.wait_for_timeout(200)
+    was = state(page)["mode"]
+    page.wait_for_timeout(1400)
+    st = state(page)
+    check("timer: when time's up, the watch switches from the clock to show it", was == "time" and st["mode"] == "timer" and st["text"] == "Time’s up", f"{was} -> {st['mode']} {st['text']}")
+    ctx.close()
+
+    # /focus and #focus ready a 25-minute focus timer
+    ctx = browser.new_context(viewport={"width": 390, "height": 844}, color_scheme="dark")
+    page = ctx.new_page()
+    page.goto(BASE + "focus")
+    page.wait_for_url(BASE, timeout=5000)
+    page.wait_for_timeout(500)
+    st = state(page)
+    check("short links: /focus readies a 25-minute focus timer", st["mode"] == "timer" and st["timer"]["set"] == 1500000 and st["timer"]["label"] == "Focus" and not st["timer"]["running"] and st["sub"] == "Focus", json.dumps(st["timer"]) + " " + st["sub"])
+    ctx.close()
+
+    # Windows high contrast: pressed buttons stay visibly pressed
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800}, forced_colors="active")
+    page = ctx.new_page()
+    page.goto(BASE, wait_until="networkidle")
+    page.wait_for_timeout(300)
+    outs = page.evaluate("[...document.querySelectorAll('button[aria-pressed=true]')].filter((b) => b.getClientRects().length).map((b) => getComputedStyle(b).outlineStyle)")
+    check("high contrast: pressed buttons keep a visible outline", len(outs) >= 3 and all(o == "solid" for o in outs), json.dumps(outs))
+    ctx.close()
+
+    # FAQ about the watch, and the finder telling screen readers how many matches
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800}, color_scheme="dark")
+    page = ctx.new_page()
+    page.goto(BASE + "#faq-watch", wait_until="networkidle")
+    page.wait_for_timeout(300)
+    opened = page.evaluate("document.getElementById('faq-watch').open")
+    text = page.inner_text("#faq-watch")
+    check("questions: a plain answer on how the watch behaves when a phone locks", opened and "locks" in text and "Add to Home Screen" in text)
+    page.mouse.click(5, 300)
+    page.keyboard.press("/")
+    page.keyboard.type("note")
+    page.wait_for_timeout(200)
+    n = page.evaluate("document.querySelectorAll('#cmd-list [role=option]:not([aria-disabled])').length")
+    status = page.inner_text("#cmd-status")
+    page.keyboard.type("zzzz")
+    page.wait_for_timeout(150)
+    none = page.inner_text("#cmd-status")
+    check("finder: screen readers hear how many matches there are", status == (f"{n} matches." if n != 1 else "1 match.") and none == "No matches.", f"{status} / {none}")
+    ctx.close()

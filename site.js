@@ -980,6 +980,7 @@ function finishTimer(sound) {
   navigator.vibrate?.([220, 120, 220, 120, 220]);
   document.title = `Time’s up: ${baseTitle}`;
   const label = watch.tm.label;
+  if (watch.mode === 'time') { watch.mode = 'timer'; saveWatch(); }   // show Time's up instead of the clock
   if (sound && label === 'Focus') {
     if (watch.focus.day !== todayKey()) watch.focus = { day: todayKey(), n: 0 };
     watch.focus.n += 1;
@@ -1013,8 +1014,22 @@ function clearDone() {
 // A running timer shows its countdown in the tab title, so it can be read from another tab.
 function updateTitle(now = Date.now()) {
   if (watch.tm.done) return;
-  const t = watch.tm.running ? `${countdown(tmLeft(now))} left · ${baseTitle}` : baseTitle;
+  const t = watch.tm.running ? `${countdown(tmLeft(now))} left · ${baseTitle}`
+    : watch.sw.running ? `Stopwatch ${fmtDur(swElapsed(now), false)} · ${baseTitle}` : baseTitle;
   if (document.title !== t) document.title = t;
+  renderMastWatch(now);
+}
+// Scrolled away from the dial, the masthead shows the running stopwatch or timer; a tap brings the watch back.
+function renderMastWatch(now = Date.now()) {
+  const btn = $('#mast-watch');
+  const timerFirst = watch.tm.running && (watch.mode !== 'stopwatch' || !watch.sw.running);
+  const show = !onScreen && (watch.tm.running || watch.sw.running || watch.tm.done);
+  btn.hidden = !show;
+  if (!show) return;
+  const text = watch.tm.done ? 'Time’s up' : timerFirst ? countdown(tmLeft(now)) : fmtDur(swElapsed(now), false);
+  const what = watch.tm.done ? 'Timer done' : timerFirst ? `${watch.tm.label || 'Timer'}, ${text} left` : `Stopwatch at ${text}`;
+  if ($('#mast-watch-text').textContent !== text) $('#mast-watch-text').textContent = text;
+  btn.setAttribute('aria-label', `${what}. Back to the watch.`);
 }
 
 const ICONS = {
@@ -1113,9 +1128,9 @@ function stepTimer(dir) {
     : ([...TIMER_STEPS].reverse().find((x) => x < cur) ?? TIMER_STEPS[0]);
   setTimerLength(next);
 }
-function setTimerLength(ms) {
+function setTimerLength(ms, label = '') {
   clearDone();
-  watch.tm.label = '';
+  watch.tm.label = label;
   watch.tm.set = clamp(Math.round(ms / 1000) * 1000, 1000, TIMER_MAX);
   watch.tm.left = watch.tm.set;
   watch.tm.running = false;
@@ -2192,6 +2207,7 @@ function renderMatches() {
     li.setAttribute('aria-disabled', 'true');
     li.textContent = `No match for “${cmdInput.value.trim()}”. Try “tasks” or “spin”.`;
     cmdList.append(li);
+    $('#cmd-status').textContent = 'No matches.';
     cmdInput.removeAttribute('aria-activedescendant');
     return;
   }
@@ -2216,6 +2232,7 @@ function renderMatches() {
     });
     cmdList.append(li);
   });
+  $('#cmd-status').textContent = matches.length === 1 ? '1 match.' : `${matches.length} matches.`;
   updateActive();
 }
 
@@ -2315,6 +2332,12 @@ function applyHash() {
   const oneShot = () => { try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* ok */ } };
   if (raw === 'watch' || raw === 'time' || raw === 'clock') { setWatchMode('time'); oneShot(); return true; }
   if (raw === 'stopwatch') { setWatchMode('stopwatch'); oneShot(); return true; }
+  if (raw === 'focus') {
+    oneShot();
+    setWatchMode('timer');
+    if (watch.tm.running) toast('A timer is already running.'); else setTimerLength(25 * MIN, 'Focus');
+    return true;
+  }
   const tmHash = /^timer(?:-(\d{1,4}))?$/.exec(raw);
   if (tmHash) {
     oneShot();
@@ -2383,6 +2406,11 @@ function registerOffline() {
 }
 if (document.readyState === 'complete') registerOffline(); else window.addEventListener('load', registerOffline);
 
+$('#mast-watch').addEventListener('click', () => {
+  $('#dial').scrollIntoView({ block: 'start', behavior: motionOK() ? 'smooth' : 'auto' });
+  $('#watch-mode').focus({ preventScroll: true });
+});
+
 const dock = $('#mobile-dock');
 if ('IntersectionObserver' in window) {
   new IntersectionObserver(([en]) => {
@@ -2393,6 +2421,7 @@ if ('IntersectionObserver' in window) {
   new IntersectionObserver(([en]) => {
     onScreen = en.isIntersecting;
     if (onScreen) wake();
+    renderMastWatch();
   }).observe(canvas);
 }
 

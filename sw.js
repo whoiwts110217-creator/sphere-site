@@ -2,8 +2,8 @@
    After one visit, the front door and the watch open without a signal.
    Pages always come from the network first, so a connection always gets the newest version;
    the cached copy is only used when the network fails. tests/stamp.py writes VERSION and SHELL. */
-const VERSION = 'b8a4a203f0';
-const SHELL = ["./", "site.css?v=83ddce80f6", "site.js?v=7bb9f4f7e9", "spin.js?v=115da1498d", "404.html", "fonts/big-shoulders-display.woff2", "fonts/atkinson-hyperlegible-400.woff2", "fonts/atkinson-hyperlegible-700.woff2", "favicon.svg", "favicon-32.png", "apple-touch-icon.png", "icon-192.png", "manifest.webmanifest"];
+const VERSION = 'e07cc6a762';
+const SHELL = ["./", "site.css?v=4b52e5a2cd", "site.js?v=de8351d6a2", "spin.js?v=115da1498d", "404.html", "fonts/big-shoulders-display.woff2", "fonts/atkinson-hyperlegible-400.woff2", "fonts/atkinson-hyperlegible-700.woff2", "favicon.svg", "favicon-32.png", "apple-touch-icon.png", "icon-192.png", "manifest.webmanifest"];
 const CACHE = `sphere-${VERSION}`;
 
 self.addEventListener('install', (event) => {

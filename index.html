@@ -50,9 +50,9 @@
 </script>
 <link rel="preload" href="fonts/big-shoulders-display.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/atkinson-hyperlegible-400.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="modulepreload" href="site.js?v=7bb9f4f7e9">
+<link rel="modulepreload" href="site.js?v=de8351d6a2">
 <link rel="modulepreload" href="spin.js?v=115da1498d">
-<link rel="stylesheet" href="site.css?v=83ddce80f6">
+<link rel="stylesheet" href="site.css?v=4b52e5a2cd">
 </head>
 <body>
 <!--
@@ -76,6 +76,10 @@
       <span class="mark-by">by Caveman Focus</span>
     </a>
     <nav class="masthead-actions" aria-label="Site">
+      <button type="button" class="btn btn-quiet mast-watch" id="mast-watch" hidden>
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="13.5" r="7"/><path d="M12 13.5V10M10 3h4M12 3v3.5"/></svg>
+        <span id="mast-watch-text"></span>
+      </button>
       <button type="button" class="btn btn-quiet btn-icon-text" id="find-open" aria-label="Find a desk" aria-haspopup="dialog" aria-controls="finder">
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
         <span class="btn-label">Find a desk</span>
@@ -354,6 +358,10 @@
         <summary>Why does Cloud HQ ask me to sign in with ChatGPT?</summary>
         <p>Cloud HQ is hosted on ChatGPT Sites, so it uses your ChatGPT sign-in to check it’s you before any desk opens. SPHERE never sees your password.</p>
       </details>
+      <details id="faq-watch">
+        <summary>How does the watch behave on a phone?</summary>
+        <p>It keeps time from your phone’s own clock, so a stopwatch or timer keeps counting through a reload, a locked screen or a trip to another app. While one runs, SPHERE asks the phone to keep the screen awake. If the screen locks anyway, iPhone pauses the page: you’ll hear the chime when you come back, and the display says Time’s up. After one visit the page opens without a signal too. To wear it full screen on an iPhone, tap Share, then Add to Home Screen.</p>
+      </details>
       <details id="faq-spider">
         <summary>Do I need Spider?</summary>
         <p>No. Spider is an optional extension for desktop Chrome or Edge. It keeps the spin here in step with Spider’s own SPHERE page. Phones and Cloud HQ work without it.</p>
@@ -393,6 +401,7 @@
       <button type="button" class="btn btn-text" id="finder-close">Close</button>
     </div>
     <ul id="cmd-list" class="cmd-list" role="listbox" aria-label="Matches"></ul>
+    <p id="cmd-status" class="sr-only" role="status"></p>
     <p class="finder-foot"><kbd>↑</kbd> <kbd>↓</kbd> to move, <kbd>Enter</kbd> to go, <kbd>Esc</kbd> to close</p>
   </div>
 </dialog>
@@ -440,6 +449,6 @@
 
 <noscript><p class="noscript">The sphere needs JavaScript, but every desk is still one click away in the parts list.</p></noscript>
 
-<script type="module" src="site.js?v=7bb9f4f7e9"></script>
+<script type="module" src="site.js?v=de8351d6a2"></script>
 </body>
 </html>

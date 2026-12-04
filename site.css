@@ -293,6 +293,14 @@ kbd {
 .mark-by { font-size: var(--fs-1); color: var(--chalk-2); }
 .masthead-actions { display: flex; align-items: center; gap: var(--s2); }
 .masthead-actions .btn-quiet { border-color: transparent; }
+/* Scrolled away from the dial, a running stopwatch or timer stays in view up here */
+.mast-watch { padding: 0 var(--s2); gap: 6px; font-variant-numeric: tabular-nums; color: var(--accent-ink); }
+.masthead-actions .mast-watch { border-color: color-mix(in srgb, var(--straw) 55%, transparent); }
+.mast-watch[hidden] { display: none; }
+@media (max-width: 420px) {
+  /* Room for it on small phones: calm mode is still in the finder */
+  .masthead-actions:has(.mast-watch:not([hidden])) #calm-toggle { display: none; }
+}
 #calm-toggle[aria-pressed="true"], #theme-toggle[aria-pressed="true"] { border-color: var(--line-2); background: var(--wash); }
 #theme-toggle[aria-pressed="true"] .icon circle { fill: currentColor; }
 
@@ -1018,6 +1026,7 @@ html.calm *, html.calm *::before, html.calm *::after { transition-duration: 0.01
 }
 .wp-part[hidden], .timer-run[hidden], .timer-set[hidden], .laps-wrap[hidden], .home-tip[hidden] { display: none; }
 .wp-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); min-height: 44px; }
+.wp-head .btn-text { --btn-h: 44px; }
 .wp-title { font-family: var(--font-display); font-weight: 800; font-size: 1.5rem; line-height: 1; }
 .wp-empty { color: var(--chalk-2); font-size: var(--fs-1); }
 .laps-wrap { max-height: 264px; overflow-y: auto; overscroll-behavior: contain; }
@@ -1120,6 +1129,11 @@ html.calm *, html.calm *::before, html.calm *::after { transition-duration: 0.01
   }
   .panel-head .btn-text, .lock-small .btn-text, .title-block .btn-text, #finder-close, .home-tip .btn-text { --btn-h: 44px; }
   .chip-small { min-width: 44px; justify-content: center; }
+}
+/* Windows high contrast: pressed buttons keep a visible outline when colors are replaced */
+@media (forced-colors: active) {
+  button[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: 2px; }
+  .toggle[aria-pressed="true"]::before { forced-color-adjust: none; background: Highlight; border-color: Highlight; box-shadow: none; }
 }
 /* Touch-only phones have no keyboard, so the footer skips the keyboard shortcuts row */
 @media (hover: none) and (pointer: coarse) {
