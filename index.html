@@ -50,9 +50,9 @@
 </script>
 <link rel="preload" href="fonts/big-shoulders-display.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/atkinson-hyperlegible-400.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="modulepreload" href="site.js">
-<link rel="modulepreload" href="spin.js">
-<link rel="stylesheet" href="site.css">
+<link rel="modulepreload" href="site.js?v=7bb9f4f7e9">
+<link rel="modulepreload" href="spin.js?v=115da1498d">
+<link rel="stylesheet" href="site.css?v=83ddce80f6">
 </head>
 <body>
 <!--
@@ -163,6 +163,7 @@
             <label class="ts-field"><span>Seconds</span><input id="timer-sec" name="sec" type="number" inputmode="numeric" min="0" max="59" step="1" autocomplete="off"></label>
             <button class="btn btn-quiet" type="submit" id="timer-start">Start timer</button>
           </form>
+          <p class="timer-ends" id="timer-ends" hidden></p>
           <div class="timer-run" id="timer-run" hidden>
             <button type="button" class="btn btn-quiet" id="timer-plus">Add 1 minute</button>
             <button type="button" class="btn btn-primary" id="timer-break" hidden>Take a 5-minute break</button>
@@ -178,6 +179,7 @@
           <button type="button" class="btn btn-text toggle" id="watch-notify" aria-pressed="false" hidden>Alert in other tabs</button>
         </div>
       </section>
+      <p class="net-note" id="net-note" role="status" hidden>You’re offline. The watch keeps working; desks open once you’re back online.</p>
       <aside class="home-tip" id="home-tip" aria-label="Tip" hidden>
         <p>Wear it as a watch: tap <strong>Share</strong>, then <strong>Add to Home Screen</strong>. SPHERE then opens full screen.</p>
         <button type="button" class="btn btn-text" id="home-tip-close">Got it</button>
@@ -438,6 +440,6 @@
 
 <noscript><p class="noscript">The sphere needs JavaScript, but every desk is still one click away in the parts list.</p></noscript>
 
-<script type="module" src="site.js"></script>
+<script type="module" src="site.js?v=7bb9f4f7e9"></script>
 </body>
 </html>

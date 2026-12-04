@@ -79,6 +79,7 @@ Modules need an `http://` address; opening the file directly won't work.
 
 ```sh
 pip install playwright && python3 -m playwright install chromium
+python3 tests/stamp.py           # after editing site.js, site.css or spin.js: refresh the ?v= versions and sw.js
 python3 tests/smoke_test.py      # serves this folder, loads it at 5 sizes in both themes, checks the Spider handshake
 ```
 

@@ -12,7 +12,7 @@
 // wins, spin.js byte-identical to spider/extension/lib/spin.js, and the
 // window.sphereSite API that Spider's tests call.
 
-import * as SP from './spin.js';
+import * as SP from './spin.js?v=115da1498d';
 
 // ------------------------------------------------------------------ constants
 const HQ = 'https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site';
@@ -1300,6 +1300,9 @@ function renderTimerPart() {
       quick.append(b);
     });
   }
+  const ends = $('#timer-ends');
+  ends.hidden = !tm.running;
+  if (tm.running) ends.textContent = `Ends at ${new Date(tm.end).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hourCycle: clock24() ? 'h23' : 'h12' })}.`;
   const fc = $('#focus-count');
   const n = watch.focus.day === todayKey() ? watch.focus.n : 0;
   fc.hidden = !n;
@@ -2359,6 +2362,26 @@ $('#year').textContent = String(new Date().getFullYear());
     tip.hidden = true;
   });
 })();
+
+// Offline: say so, and keep desk links from opening an error page.
+function renderNet() { $('#net-note').hidden = navigator.onLine !== false; }
+window.addEventListener('online', renderNet);
+window.addEventListener('offline', renderNet);
+document.addEventListener('click', (e) => {
+  const a = e.target.closest?.('a[href^="https://caveman-focus-cloud-hq"]');
+  if (!a || navigator.onLine !== false) return;
+  e.preventDefault();
+  toast('You’re offline. Cloud HQ opens once you’re back online.', 4500);
+}, true);
+renderNet();
+
+// After one visit, the front door and the watch open without a signal (see sw.js).
+function registerOffline() {
+  try {
+    if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => {});
+  } catch (e) { /* not allowed here, e.g. inside a preview frame */ }
+}
+if (document.readyState === 'complete') registerOffline(); else window.addEventListener('load', registerOffline);
 
 const dock = $('#mobile-dock');
 if ('IntersectionObserver' in window) {

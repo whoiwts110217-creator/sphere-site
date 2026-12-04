@@ -1049,6 +1049,19 @@ html.calm *, html.calm *::before, html.calm *::after { transition-duration: 0.01
 .timer-quick .chip { font-variant-numeric: tabular-nums; }
 .timer-quick .chip[data-quick-label] { border-color: color-mix(in srgb, var(--straw) 60%, transparent); }
 .focus-count { font-size: var(--fs-1); color: var(--chalk-2); }
+.timer-ends { font-size: var(--fs-1); color: var(--chalk-2); font-variant-numeric: tabular-nums; }
+.timer-ends[hidden], .net-note[hidden] { display: none; }
+.net-note {
+  width: 100%;
+  max-width: 560px;
+  padding: var(--s2) var(--s4);
+  font-size: var(--fs-1);
+  font-weight: 700;
+  color: var(--chalk);
+  border: 1px solid var(--straw);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--straw) 12%, transparent);
+}
 .focus-count[hidden], #timer-break[hidden], #watch-notify[hidden] { display: none; }
 .laps .lap-live > * { color: var(--chalk-2); font-style: italic; }
 .wp-settings { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 var(--s4); }
@@ -1107,6 +1120,10 @@ html.calm *, html.calm *::before, html.calm *::after { transition-duration: 0.01
   }
   .panel-head .btn-text, .lock-small .btn-text, .title-block .btn-text, #finder-close, .home-tip .btn-text { --btn-h: 44px; }
   .chip-small { min-width: 44px; justify-content: center; }
+}
+/* Touch-only phones have no keyboard, so the footer skips the keyboard shortcuts row */
+@media (hover: none) and (pointer: coarse) {
+  .tb-keys { display: none; }
 }
 
 /* ------------------------------------------------------------------ print */

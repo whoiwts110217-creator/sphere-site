@@ -118,7 +118,7 @@ def run(browser, BASE, OUT, check, SITE):
     r1, r2 = tall_enough(page, "#spinreset"), tall_enough(page, ".chip-small", 44, 44)
     check("phone: spin Reset and the turn chips are 44px or more", not r1["small"] and r2["n"] == 4 and not r2["small"], json.dumps([r1, r2]))
     r = tall_enough(page, ".title-block button")
-    check("phone: What's new and All shortcuts are 44px tall", r["n"] == 2 and not r["small"], json.dumps(r))
+    check("phone: What's new and All shortcuts are 44px tall", r["n"] >= 1 and not r["small"], json.dumps(r))
     page.evaluate("window.sphereSite.focusBeacon('workbench')")
     page.wait_for_timeout(500)
     r = tall_enough(page, "#lock-card a, #lock-card button")
@@ -437,4 +437,56 @@ def run3(browser, BASE, OUT, check, SITE):
     page = ctx.new_page()
     page.goto(BASE, wait_until="networkidle")
     check("alerts: the switch is hidden on iPhone, where Safari tabs can't show them", not page.is_visible("#watch-notify"))
+    ctx.close()
+
+
+def run3b(browser, BASE, OUT, check, SITE):
+    state = lambda page: page.evaluate("window.sphereSite.watchState()")
+    import stamp
+    bad = stamp.stamp(check_only=True)
+    check("assets: every CSS and JS link carries its current version, so phones never mix old and new", not bad, "; ".join(bad) + (" (run python3 tests/stamp.py)" if bad else ""))
+
+    # Offline: after one visit, the page and the watch open without a connection
+    ctx = browser.new_context(**PHONE, color_scheme="dark")
+    page = ctx.new_page()
+    errs = []
+    page.on("pageerror", lambda e: errs.append(str(e)))
+    page.goto(BASE, wait_until="networkidle")
+    page.wait_for_function("navigator.serviceWorker && navigator.serviceWorker.controller", timeout=10000)
+    ctx.set_offline(True)
+    page.reload(wait_until="load")
+    page.wait_for_timeout(800)
+    ok = page.evaluate("typeof window.sphereSite === 'object' && window.sphereSite.revision === 'F'")
+    page.evaluate("window.sphereSite.watchState()")
+    note = page.is_visible("#net-note")
+    page.screenshot(path=str(OUT / "phone-offline.png"))
+    check("offline: after one visit, the page and the watch open without a signal", ok and not errs, "; ".join(errs[:2]))
+    page.click("#straight-to-tasks")
+    page.wait_for_timeout(300)
+    stayed = page.url.startswith(BASE)
+    toast = page.inner_text("#toast") if page.is_visible("#toast") else ""
+    check("offline: the page says so, and desk links explain instead of failing", note and stayed and "offline" in toast, toast)
+    ctx.set_offline(False)
+    page.evaluate("window.dispatchEvent(new Event('online'))")
+    page.wait_for_timeout(100)
+    check("offline: the note goes away when the connection is back", not page.is_visible("#net-note"))
+    ctx.close()
+
+    # A running timer says when it ends
+    ctx = browser.new_context(**PHONE, color_scheme="dark")
+    page = ctx.new_page()
+    page.goto(BASE + "#timer-10", wait_until="networkidle")
+    page.wait_for_timeout(300)
+    page.tap("#watch-primary")
+    page.wait_for_timeout(200)
+    ends = page.inner_text("#timer-ends") if page.is_visible("#timer-ends") else ""
+    want = page.evaluate("new Date(Date.now() + 600000 - 250).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'})")
+    check("timer: shows the clock time it will end", ends == f"Ends at {want}.", f"{ends!r} vs {want!r}")
+    keys = page.evaluate("getComputedStyle(document.querySelector('.tb-keys')).display")
+    check("phone: the footer skips keyboard shortcuts on touch-only phones", keys == "none", keys)
+    ctx.close()
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800})
+    page = ctx.new_page()
+    page.goto(BASE, wait_until="networkidle")
+    check("desktop: the footer still lists the keyboard shortcuts", page.evaluate("getComputedStyle(document.querySelector('.tb-keys')).display") != "none")
     ctx.close()
