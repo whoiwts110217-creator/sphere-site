@@ -1,6 +1,7 @@
 """More front-door checks, run by smoke_test.py (so CI covers them).
 
 Each section checks one improvement from the ledger. Call run(browser, BASE, OUT, check, SITE)."""
+import datetime
 import json, struct
 from pathlib import Path
 
@@ -369,6 +370,34 @@ def run3(browser, BASE, OUT, check, SITE):
     page.tap("#watch-favorite")
     check("starting remains a separate deliberate timer action", state(page)["timer"]["running"] and state(page)["timer"]["set"] == 5400000)
     check("the countdown identifies the active preset", "Bench timer running" in page.inner_text("#watch-readout"))
+    ctx.close()
+
+    # Minute adjustments preserve the configured repeat and show a cross-date deadline.
+    ctx = browser.new_context(**PHONE)
+    page = ctx.new_page()
+    page.clock.install(time=datetime.datetime.fromisoformat("2026-12-04T23:58:00-05:00"))
+    page.goto(BASE + "#timer-5", wait_until="networkidle")
+    page.tap("#timer-start")
+    check("the end time includes the day when a timer crosses midnight", "Dec 5" in page.inner_text("#timer-ends"))
+    deadline = lambda: page.evaluate("JSON.parse(localStorage.getItem('sphereWatch')).tm.end")
+    before = deadline()
+    page.tap("#timer-plus")
+    check("adding a minute moves the deadline while preserving the configured length",
+          deadline() == before + 60000 and state(page)["timer"]["set"] == 300000)
+    page.tap("#timer-minus")
+    check("subtracting a minute restores the previous deadline", deadline() == before)
+    page.tap("#watch-primary")
+    check("paused timers show their remaining time instead of an end date", "Paused with" in page.inner_text("#timer-ends"))
+    page.fill("#timer-min", "0")
+    page.fill("#timer-sec", "20")
+    page.tap("#timer-start")
+    page.tap("#timer-minus")
+    check("subtracting near zero leaves a valid one-second countdown",
+          deadline() - page.evaluate("Date.now()") in range(1, 1001))
+    page.clock.fast_forward(2000)
+    page.tap("#timer-repeat")
+    check("a completed timer repeats its configured length",
+          state(page)["timer"]["running"] and state(page)["timer"]["set"] == 20000)
     ctx.close()
 
     # Finder: count down to a clock time
