@@ -164,7 +164,7 @@ def run(browser, BASE, OUT, check, SITE):
         page.wait_for_timeout(wait)
         page.tap("#watch-secondary")
     page.wait_for_timeout(100)
-    rows = page.evaluate("[...document.querySelectorAll('#laps-body tr')].map((tr) => tr.innerText.replace(/\\s+/g, ' ').trim())")
+    rows = page.evaluate("[...document.querySelectorAll('#laps-body tr:not(#lap-live)')].map((tr) => tr.innerText.replace(/\\s+/g, ' ').trim())")
     page.screenshot(path=str(OUT / "phone-laps.png"))
     check("laps: the list shows every lap, newest first", empty and len(rows) == 3 and rows[0].startswith("Lap 3") and rows[2].startswith("Lap 1"), json.dumps(rows))
     check("laps: the fastest and slowest laps are marked", any("Fastest" in x for x in rows) and any("Slowest" in x for x in rows), json.dumps(rows))
@@ -254,4 +254,187 @@ def run(browser, BASE, OUT, check, SITE):
     page.wait_for_timeout(300)
     st = state(page)
     check("finder: typing 'timer 12' starts a 12-minute timer", "Start a 12:00 timer" in first and st["timer"]["running"] and st["timer"]["set"] == 720000, first)
+    ctx.close()
+
+
+# ==================================================================== batch 3
+NOTIFY_PROBE = """
+window.__notes = []; window.__hidden = false;
+Object.defineProperty(document, 'hidden', { configurable: true, get: () => window.__hidden });
+class FakeNote { constructor(t, o) { window.__notes.push({ title: t, body: (o || {}).body || '' }); } }
+FakeNote.permission = 'granted'; FakeNote.requestPermission = async () => 'granted';
+window.Notification = FakeNote;
+"""
+
+
+def ring_pixel(page):
+    """Colour of the bezel at three o'clock, where the timer ring passes."""
+    return page.evaluate("""(() => { const c = document.getElementById('globe'); const r = c.getBoundingClientRect();
+        const k = c.width / r.width, S = Math.min(r.width, r.height), fr = S * 0.5;
+        const x = Math.round((r.width / 2 + fr * 0.975) * k), y = Math.round((r.height / 2) * k);
+        const d = c.getContext('2d').getImageData(x - 1, y - 1, 3, 3).data; let best = [0, 0, 0];
+        for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] - d[i + 2] > best[0] + best[1] - best[2]) best = [d[i], d[i + 1], d[i + 2]];
+        return best; })()""")
+
+
+def run3(browser, BASE, OUT, check, SITE):
+    state = lambda page: page.evaluate("window.sphereSite.watchState()")
+
+    # Countdown ring on the bezel, focus timer and break, recent timers, clock-time countdowns
+    ctx = browser.new_context(**PHONE, color_scheme="dark")
+    ctx.add_init_script(PROBES)
+    page = ctx.new_page()
+    errs = []
+    page.on("pageerror", lambda e: errs.append(str(e)))
+    page.goto(BASE + "#timer-10", wait_until="networkidle")
+    page.wait_for_timeout(400)
+    before = ring_pixel(page)
+    page.tap("#watch-primary")
+    page.wait_for_timeout(500)
+    after = ring_pixel(page)
+    st = state(page)
+    page.screenshot(path=str(OUT / "phone-timer-ring.png"))
+    straw = after[0] > 150 and after[1] > 120 and after[2] < 140
+    check("timer ring: the time left shows as a ring on the bezel", straw and not (before[0] > 150 and before[2] < 140) and 0.95 < st["timer"]["ring"] <= 1, f"{before} -> {after}, ring {st['timer']['ring']:.3f}")
+    page.tap("#watch-secondary")
+    page.wait_for_timeout(200)
+    page.tap("#timer-focus")
+    page.wait_for_timeout(300)
+    st = state(page)
+    check("focus: Focus 25 starts a 25-minute focus timer", st["timer"]["running"] and st["timer"]["set"] == 1500000 and st["timer"]["label"] == "Focus" and st["sub"] == "Focus running", json.dumps(st["timer"]) + " " + st["sub"])
+    # Let it finish quickly: rewrite its end time, as a returning visit would find it
+    page.evaluate("(() => { const w = JSON.parse(localStorage.getItem('sphereWatch')); w.tm.end = Date.now() + 600; localStorage.setItem('sphereWatch', JSON.stringify(w)); })()")
+    page.reload(wait_until="networkidle")
+    page.wait_for_timeout(300)
+    page.wait_for_function("window.sphereSite.watchState().timer.done", timeout=4000)
+    page.wait_for_timeout(200)
+    st = state(page)
+    brk = page.is_visible("#timer-break")
+    fc = page.inner_text("#focus-count") if page.is_visible("#focus-count") else ""
+    check("focus: when it ends, you get a Take a 5-minute break button", brk and st["sub"].startswith("Focus"), st["sub"])
+    check("focus: today's focus sessions are counted", st["focusToday"] == 1 and fc == "One focus session today.", fc)
+    page.tap("#timer-break")
+    page.wait_for_timeout(200)
+    st = state(page)
+    check("focus: the break is a 5-minute timer named Break", st["timer"]["running"] and st["timer"]["set"] == 300000 and st["timer"]["label"] == "Break", json.dumps(st["timer"]))
+    page.tap("#watch-primary")
+    page.tap("#watch-secondary")
+    page.wait_for_timeout(150)
+    for v in ("3", "4"):
+        page.fill("#timer-min", v)
+        page.fill("#timer-sec", "0")
+        page.tap("#timer-start")
+        page.wait_for_timeout(150)
+        page.tap("#watch-primary")
+        page.tap("#watch-secondary")
+        page.wait_for_timeout(150)
+    chips = page.evaluate("[...document.querySelectorAll('#timer-quick [data-recent]')].map((b) => b.textContent)")
+    page.click("#timer-quick [data-recent]")
+    page.wait_for_timeout(150)
+    st = state(page)
+    check("recent timers: typed lengths come back as one-tap chips", chips == ["04:00", "03:00"] and st["timer"]["running"] and st["timer"]["set"] == 240000, json.dumps(chips))
+    page.tap("#watch-primary")
+    page.tap("#watch-secondary")
+    check("timer panel: no page errors", not errs, "; ".join(errs[:3]))
+    ctx.close()
+
+    # Finder: count down to a clock time
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800}, color_scheme="dark", locale="en-US", timezone_id="America/Detroit")
+    page = ctx.new_page()
+    page.goto(BASE, wait_until="networkidle")
+    page.wait_for_timeout(300)
+    target = page.evaluate("(() => { const d = new Date(Date.now() + 2 * 3600e3); return {h: d.getHours(), m: d.getMinutes()}; })()")
+    h12 = target["h"] % 12 or 12
+    q = f"until {h12}:{target['m']:02d} {'pm' if target['h'] >= 12 else 'am'}"
+    page.mouse.click(5, 300)
+    page.keyboard.press("/")
+    page.keyboard.type(q)
+    page.wait_for_timeout(150)
+    first = page.inner_text("#cmd-list li:first-child")
+    page.keyboard.press("Enter")
+    page.wait_for_timeout(200)
+    st = state(page)
+    left = st["timer"]["left"]
+    check("finder: 'until 3:45 pm' counts down to that time", first.startswith("Count down to") and st["timer"]["running"] and 2 * 3600e3 - 61000 <= left <= 2 * 3600e3, f"{q!r}: {first!r}, left {left}")
+    ctx.close()
+
+    # Stopwatch: the lap in progress counts up at the top of the list
+    ctx = browser.new_context(**PHONE, color_scheme="dark")
+    page = ctx.new_page()
+    page.goto(BASE + "#stopwatch", wait_until="networkidle")
+    page.wait_for_timeout(300)
+    page.tap("#watch-primary")
+    page.wait_for_timeout(200)
+    page.tap("#watch-secondary")
+    page.wait_for_timeout(250)
+    a = page.evaluate("(() => { const r = document.querySelector('#laps-body tr'); return r && r.id === 'lap-live' ? r.innerText : ''; })()")
+    page.wait_for_timeout(400)
+    b = page.evaluate("(() => { const r = document.querySelector('#laps-body tr'); return r && r.id === 'lap-live' ? r.innerText : ''; })()")
+    page.tap("#watch-primary")
+    page.wait_for_timeout(150)
+    gone = page.evaluate("!document.getElementById('lap-live')")
+    check("laps: the lap in progress counts up at the top while it runs", a.startswith("Lap 2") and b.startswith("Lap 2") and a != b and gone, f"{a!r} / {b!r}")
+    ctx.close()
+
+    # Landscape phone: the whole watch face fits
+    ctx = browser.new_context(viewport={"width": 844, "height": 390}, device_scale_factor=2, has_touch=True, is_mobile=True, color_scheme="dark")
+    page = ctx.new_page()
+    page.goto(BASE, wait_until="networkidle")
+    page.wait_for_timeout(500)
+    box = page.evaluate("(() => { const r = document.querySelector('.dial-stage').getBoundingClientRect(); return {top: r.top, bottom: r.bottom, vh: innerHeight}; })()")
+    page.screenshot(path=str(OUT / "landscape-top.png"))
+    check("landscape phone: the whole watch face is on the first screen", box["top"] >= 0 and box["bottom"] <= box["vh"], json.dumps(box))
+    ctx.close()
+
+    # Two tabs stay in step
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800}, color_scheme="dark")
+    p1, p2 = ctx.new_page(), ctx.new_page()
+    p1.goto(BASE + "#stopwatch", wait_until="networkidle")
+    p2.goto(BASE, wait_until="networkidle")
+    p1.click("#watch-primary")
+    p1.wait_for_timeout(500)
+    seen = p2.evaluate("window.sphereSite.watchState().stopwatch")
+    p2.click("#watch-24h")
+    p2.wait_for_timeout(300)
+    still = p1.evaluate("window.sphereSite.watchState().stopwatch.running")
+    check("two tabs: a stopwatch started in one shows in the other, and isn't undone by it", seen["running"] and still, json.dumps(seen))
+    p1.mouse.click(5, 300)
+    p1.keyboard.press("t")
+    p1.wait_for_timeout(300)
+    theme1, theme2 = p1.get_attribute("html", "data-theme"), p2.get_attribute("html", "data-theme")
+    check("two tabs: Daylight Ops switches in every open tab", theme1 == theme2 == "light", f"{theme1} {theme2}")
+    p1.evaluate("window.sphereSite.focusBeacon('notes')")
+    p1.wait_for_timeout(600)
+    p1.click("#lock-card button:has-text('Make home desk')")
+    p1.wait_for_timeout(300)
+    p2.evaluate("""document.addEventListener('click', (e) => { const a = e.target.closest('a'); if (a && a.href.includes('chatgpt.site')) e.preventDefault(); })""")
+    p2.click("tr[data-desk=tasks] .desk-link")
+    p2.wait_for_timeout(300)
+    stored = p2.evaluate("JSON.parse(localStorage.getItem('sphereFrontDoor')).home")
+    link = p2.inner_text("#straight-to-tasks")
+    check("two tabs: a home desk set in one tab shows in the other and isn't lost", stored == "notes" and link == "Go straight to Notes", f"{stored} / {link}")
+    ctx.close()
+
+    # Alerts in other tabs (where the browser supports them)
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800}, color_scheme="dark")
+    ctx.add_init_script(NOTIFY_PROBE)
+    page = ctx.new_page()
+    page.goto(BASE + "#timer", wait_until="networkidle")
+    page.wait_for_timeout(300)
+    vis = page.is_visible("#watch-notify")
+    page.click("#watch-notify")
+    page.wait_for_timeout(200)
+    on = page.get_attribute("#watch-notify", "aria-pressed")
+    page.fill("#timer-min", "0")
+    page.fill("#timer-sec", "1")
+    page.click("#timer-start")
+    page.evaluate("window.__hidden = true")
+    page.wait_for_timeout(1600)
+    notes = page.evaluate("window.__notes")
+    check("alerts: with Alert in other tabs on, a timer that ends while you're away notifies you", vis and on == "true" and len(notes) == 1 and notes[0]["title"] == "Time’s up", json.dumps(notes))
+    ctx.close()
+    ctx = browser.new_context(**PHONE, user_agent=IPHONE_UA, color_scheme="dark")
+    page = ctx.new_page()
+    page.goto(BASE, wait_until="networkidle")
+    check("alerts: the switch is hidden on iPhone, where Safari tabs can't show them", not page.is_visible("#watch-notify"))
     ctx.close()

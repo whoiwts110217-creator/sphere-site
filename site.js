@@ -360,6 +360,10 @@ function toggleTheme() {
 }
 $('#theme-toggle').addEventListener('click', toggleTheme);
 lightQuery.addEventListener?.('change', (e) => { if (!storedTheme()) applyTheme(e.matches ? 'light' : 'dark', false); });
+window.addEventListener('storage', (e) => {
+  if (e.key === THEME_KEY && (e.newValue === 'light' || e.newValue === 'dark')) applyTheme(e.newValue, false);
+  if (e.key === CALM_KEY && e.newValue != null) { calm = e.newValue === '1' || e.newValue === 'true'; renderCalm(); wake(); }
+});
 
 // ------------------------------------------------------------------ sphere geometry
 const canvas = $('#globe');
@@ -831,8 +835,8 @@ const WATCH_MODES = ['time', 'stopwatch', 'timer'];
 const MIN = 60000;
 const TIMER_STEPS = [30000, MIN, 2 * MIN, 3 * MIN, 5 * MIN, 10 * MIN, 15 * MIN, 20 * MIN, 25 * MIN, 30 * MIN, 45 * MIN, 60 * MIN, 90 * MIN, 120 * MIN];
 const TIMER_MAX = 24 * 60 * MIN;   // a typed timer can run up to a day
-const watch = (() => {
-  const w = load(WATCH_KEY, null) || {};
+function readWatch(w) {
+  w = w && typeof w === 'object' ? w : {};
   const num = (v, d) => (Number.isFinite(Number(v)) ? Number(v) : d);
   const sw = w.sw || {}, tm = w.tm || {};
   const rawSet = num(tm.set, 0);
@@ -853,11 +857,16 @@ const watch = (() => {
       end: tmEnd,
       left: clamp(num(tm.left, set), 0, TIMER_MAX),
       done: !!tm.done,
+      label: tm.label === 'Focus' || tm.label === 'Break' ? tm.label : '',
     },
     sound: w.sound !== false,
     h24: typeof w.h24 === 'boolean' ? w.h24 : null,
+    notify: w.notify === true,
+    recent: Array.isArray(w.recent) ? w.recent.filter((x) => Number.isFinite(x) && x >= 1000 && x <= TIMER_MAX).slice(0, 3) : [],
+    focus: w.focus && w.focus.day === todayKey() ? { day: w.focus.day, n: Math.max(0, Math.floor(num(w.focus.n, 0))) } : { day: todayKey(), n: 0 },
   };
-})();
+}
+const watch = readWatch(load(WATCH_KEY, null));
 let watchAngles = { hourDeg: 0, minuteDeg: 0, secondDeg: 0 };
 let watchTimer = 0;
 let audioCtx = null;
@@ -907,9 +916,10 @@ function watchLines(now = Date.now()) {
     return { main: fmtDur(swElapsed(now), true), period: '', sub };
   }
   if (watch.mode === 'timer') {
-    if (watch.tm.done) return { main: 'Time’s up', period: '', sub: `Timer ${countdown(watch.tm.set)}` };
+    const name = watch.tm.label || 'Timer';
+    if (watch.tm.done) return { main: 'Time’s up', period: '', sub: `${name} ${countdown(watch.tm.set)}` };
     const left = tmLeft(now);
-    const sub = watch.tm.running ? 'Timer running' : (left < watch.tm.set ? 'Timer paused' : 'Timer');
+    const sub = watch.tm.running ? `${name} running` : (left < watch.tm.set ? `${name} paused` : name);
     return { main: countdown(left), period: '', sub };
   }
   const d = new Date(now);
@@ -969,10 +979,28 @@ function finishTimer(sound) {
   if (sound) chime();
   navigator.vibrate?.([220, 120, 220, 120, 220]);
   document.title = `Time’s up: ${baseTitle}`;
-  if (sound) toast('Time’s up.', 5000);
-  announce('Timer done. Time’s up.');
+  const label = watch.tm.label;
+  if (sound && label === 'Focus') {
+    if (watch.focus.day !== todayKey()) watch.focus = { day: todayKey(), n: 0 };
+    watch.focus.n += 1;
+    saveWatch();
+  }
+  if (sound) toast(label === 'Focus' ? 'Focus session done. Take a break?' : label === 'Break' ? 'Break over.' : 'Time’s up.', 5000);
+  if (sound) notifyDone(label);
+  announce(label === 'Focus' ? 'Focus session done. Time for a break.' : 'Timer done. Time’s up.');
   renderWatch();
   syncWakeLock();
+}
+// With "Alert in other tabs" on, a finished timer also shows a system notification while you're elsewhere.
+function notifyDone(label) {
+  if (!watch.notify || !document.hidden || typeof Notification !== 'function' || Notification.permission !== 'granted') return;
+  try {
+    new Notification(label === 'Focus' ? 'Focus session done' : label === 'Break' ? 'Break over' : 'Time’s up', {
+      body: `Your ${countdown(watch.tm.set)} ${(label || 'timer').toLowerCase()} on SPHERE is done.`,
+      tag: 'sphere-timer',
+      icon: 'icon-192.png',
+    });
+  } catch (e) { /* some browsers only notify from an installed app */ }
 }
 function checkTimer(sound = true) {
   if (watch.tm.running && Date.now() >= watch.tm.end) finishTimer(sound);
@@ -1071,6 +1099,7 @@ function watchTick() {
   checkTimer();
   updateTitle();
   updateWatchReadout();
+  if (watch.mode === 'stopwatch') renderLiveLap();
   if (!motionOK()) wake();   // with motion on, the sphere loop already redraws every frame
   scheduleWatch();
 }
@@ -1086,6 +1115,7 @@ function stepTimer(dir) {
 }
 function setTimerLength(ms) {
   clearDone();
+  watch.tm.label = '';
   watch.tm.set = clamp(Math.round(ms / 1000) * 1000, 1000, TIMER_MAX);
   watch.tm.left = watch.tm.set;
   watch.tm.running = false;
@@ -1094,11 +1124,13 @@ function setTimerLength(ms) {
   scheduleWatch();
   syncWakeLock();
 }
-function startTimerFor(ms) {
+function startTimerFor(ms, opts = {}) {
   primeAudio();
   ms = clamp(Math.round(ms / 1000) * 1000, 1000, TIMER_MAX);
   clearDone();
   watch.mode = 'timer';
+  watch.tm.label = opts.label || '';
+  if (opts.remember && !opts.label) watch.recent = [ms, ...watch.recent.filter((x) => x !== ms)].slice(0, 3);
   watch.tm.set = ms;
   watch.tm.left = ms;
   watch.tm.end = Date.now() + ms;
@@ -1107,7 +1139,7 @@ function startTimerFor(ms) {
   renderWatch();
   scheduleWatch();
   syncWakeLock();
-  announce(`Timer running: ${countdown(ms)}.`);
+  announce(`${opts.label || 'Timer'} running: ${countdown(ms)}.`);
 }
 function addMinute() {
   primeAudio();
@@ -1195,7 +1227,7 @@ function renderLaps() {
   $('#laps-copy').hidden = !laps.length;
   const body = $('#laps-body');
   const key = laps.join(',');
-  if (body.dataset.key === key) return;
+  if (body.dataset.key === key) { renderLiveLap(); return; }
   body.dataset.key = key;
   const splits = lapSplits();
   let fast = -1, slow = -1;
@@ -1219,6 +1251,26 @@ function renderLaps() {
     return tr;
   });
   body.replaceChildren(...rows.reverse());
+  renderLiveLap();
+}
+// While the stopwatch runs, the top row is the lap in progress, counting up.
+function renderLiveLap() {
+  const body = $('#laps-body');
+  let live = $('#lap-live');
+  const show = watch.mode === 'stopwatch' && watch.sw.running && watch.sw.laps.length > 0;
+  if (!show) { live?.remove(); return; }
+  if (!live) {
+    live = document.createElement('tr');
+    live.id = 'lap-live';
+    live.className = 'lap-live';
+    live.append(document.createElement('th'), document.createElement('td'), document.createElement('td'));
+    live.firstChild.scope = 'row';
+  }
+  if (body.firstChild !== live) body.prepend(live);
+  const laps = watch.sw.laps, now = swElapsed();
+  live.children[0].textContent = `Lap ${laps.length + 1}`;
+  live.children[1].textContent = fmtDur(now - laps[laps.length - 1], true);
+  live.children[2].textContent = fmtDur(now, true);
 }
 function lapsText() {
   const laps = watch.sw.laps, splits = lapSplits();
@@ -1230,6 +1282,28 @@ function renderTimerPart() {
   const tm = watch.tm;
   $('#timer-set').hidden = tm.running;
   $('#timer-run').hidden = !(tm.running || tm.done || !tmIdle());
+  $('#timer-break').hidden = !(tm.done && tm.label === 'Focus');
+  const quick = $('#timer-quick');
+  quick.hidden = tm.running;
+  const key = watch.recent.join(',');
+  if (quick.dataset.key !== key) {
+    quick.dataset.key = key;
+    $$('[data-recent]', quick).forEach((b) => b.remove());
+    watch.recent.forEach((ms) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'chip chip-small';
+      b.dataset.recent = '1';
+      b.dataset.quickMs = String(ms);
+      b.textContent = countdown(ms);
+      b.setAttribute('aria-label', `Start a ${countdown(ms)} timer`);
+      quick.append(b);
+    });
+  }
+  const fc = $('#focus-count');
+  const n = watch.focus.day === todayKey() ? watch.focus.n : 0;
+  fc.hidden = !n;
+  fc.textContent = n === 1 ? 'One focus session today.' : `${n} focus sessions today.`;
   const min = $('#timer-min'), sec = $('#timer-sec');
   if (document.activeElement !== min && document.activeElement !== sec) {
     min.value = String(Math.floor(tm.set / MIN));
@@ -1244,6 +1318,7 @@ function renderWatchPanel() {
   if (mode === 'timer') renderTimerPart();
   $('#watch-sound').setAttribute('aria-pressed', String(watch.sound));
   $('#watch-24h').setAttribute('aria-pressed', String(clock24()));
+  $('#watch-notify').setAttribute('aria-pressed', String(watch.notify && typeof Notification === 'function' && Notification.permission === 'granted'));
 }
 $('#laps-copy').addEventListener('click', () => {
   const n = watch.sw.laps.length;
@@ -1259,9 +1334,27 @@ $('#timer-set').addEventListener('submit', (e) => {
   if (ms < 1000) { toast('Type a time of at least one second.'); $('#timer-min').focus(); return; }
   if (ms > TIMER_MAX) { toast('The timer goes up to 24 hours.'); $('#timer-min').focus(); return; }
   document.activeElement?.blur?.();
-  startTimerFor(ms);
+  startTimerFor(ms, { remember: true });
 });
 $('#timer-plus').addEventListener('click', addMinute);
+$('#timer-break').addEventListener('click', () => startTimerFor(5 * MIN, { label: 'Break' }));
+$('#timer-quick').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-quick-ms]');
+  if (!b) return;
+  startTimerFor(Number(b.dataset.quickMs), { label: b.dataset.quickLabel || '' });
+});
+// Alerts while you're in another tab: only where the browser can show them (not iPhone Safari tabs).
+const notifyBtn = $('#watch-notify');
+notifyBtn.hidden = typeof Notification !== 'function' || /iPhone|iPad|iPod/.test(navigator.userAgent || '');
+notifyBtn.addEventListener('click', async () => {
+  if (watch.notify) { watch.notify = false; saveWatch(); renderWatchPanel(); toast('Timer alerts off.'); return; }
+  let perm = Notification.permission;
+  if (perm === 'default') { try { perm = await Notification.requestPermission(); } catch (e) { perm = 'denied'; } }
+  watch.notify = perm === 'granted';
+  saveWatch();
+  renderWatchPanel();
+  toast(watch.notify ? 'You’ll get an alert when a timer ends while you’re in another tab.' : 'This browser blocked alerts for SPHERE. You can allow them in its site settings.', 5000);
+});
 $('#watch-sound').addEventListener('click', () => {
   watch.sound = !watch.sound;
   saveWatch();
@@ -1277,6 +1370,18 @@ $('#watch-24h').addEventListener('click', () => {
 });
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) { checkTimer(); renderWatch(); scheduleWatch(); }
+  syncWakeLock();
+});
+// Another tab changed something: take its copy, so neither tab overwrites the other's stopwatch or timer.
+window.addEventListener('storage', (e) => {
+  if (e.key !== WATCH_KEY || e.newValue == null) return;
+  let v = null;
+  try { v = JSON.parse(e.newValue); } catch (err) { return; }
+  Object.assign(watch, readWatch(v));
+  timeFmt = makeTimeFmt();
+  if (!watch.tm.done && document.title.startsWith('Time’s up')) document.title = baseTitle;
+  renderWatch();
+  scheduleWatch();
   syncWakeLock();
 });
 
@@ -1346,6 +1451,26 @@ function drawDialFace(cx, cy) {
   if ('letterSpacing' in ctx) ctx.letterSpacing = `${(wm * 0.18).toFixed(1)}px`;
   ctx.fillText('SPHERE', cx, cy + fr * 0.74);
   if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+  drawTimerRing(cx, cy, fr);
+}
+// A running or paused timer draws its time left as a ring on the bezel, from twelve o'clock round.
+let timerRing = 0;
+function drawTimerRing(cx, cy, fr) {
+  const tm = watch.tm;
+  timerRing = 0;
+  if (tm.done || !(tm.running || !tmIdle())) return;
+  const left = tmLeft();
+  const frac = clamp(left / Math.max(tm.set, left, 1), 0, 1);
+  if (frac <= 0) return;
+  timerRing = frac;
+  ctx.save();
+  ctx.lineWidth = Math.max(2.5, fr * 0.03);
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = tm.running ? PAL.accent : ink(0.5);
+  ctx.beginPath();
+  ctx.arc(cx, cy, fr * 0.975, -Math.PI / 2, -Math.PI / 2 + frac * TAU);
+  ctx.stroke();
+  ctx.restore();
 }
 
 // Text with fixed-width digits, so the display doesn't shimmy as numbers change.
@@ -2016,6 +2141,22 @@ function commands() {
     { id: 'watch-time', title: 'Show the time and date', hint: 'Watch', keys: 'watch time clock date today', run: () => setWatchMode('time') },
   ];
 }
+// "until 5pm", "at 17:30" or "5:30 pm" count down to that clock time (tomorrow, if it has passed today).
+function parseUntil(q, now = new Date()) {
+  const m = /^(?:(until|till|til|to|at)\s+)?(\d{1,2})(?::([0-5]\d))?\s*(am|pm|a\.m\.|p\.m\.|a|p)?$/.exec(q.toLowerCase().trim());
+  if (!m || (!m[1] && !m[4])) return null;
+  let hh = Number(m[2]);
+  const mm = Number(m[3] || 0);
+  const ap = (m[4] || '').charAt(0);
+  if (ap) { if (hh < 1 || hh > 12) return null; hh = (hh % 12) + (ap === 'p' ? 12 : 0); }
+  else if (hh > 23) return null;
+  const at = new Date(now);
+  at.setHours(hh, mm, 0, 0);
+  if (at <= now) at.setDate(at.getDate() + 1);
+  const ms = at - now;
+  if (ms < 1000 || ms > TIMER_MAX) return null;
+  return { ms, label: at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hourCycle: clock24() ? 'h23' : 'h12' }) };
+}
 // "10", "10 min", "timer 10", "90s", "1:30" or "1h 30m" become a timer of that length.
 function parseDuration(q) {
   const t = q.toLowerCase().replace(/\b(start|set|a|an|for|timer|countdown|of)\b/g, ' ').replace(/\s+/g, ' ').trim();
@@ -2033,7 +2174,11 @@ function renderMatches() {
   matches = q ? all.filter((c) => c.title.toLowerCase().includes(q) || c.keys.toLowerCase().includes(q)) : all;
   const typed = q ? parseDuration(q) : 0;
   if (typed >= 1000 && typed <= TIMER_MAX) {
-    matches = [{ id: 'timer-typed', title: `Start a ${countdown(typed)} timer`, hint: 'Watch', keys: q, run: () => startTimerFor(typed) }, ...matches.filter((c) => c.id !== 'watch-timer')];
+    matches = [{ id: 'timer-typed', title: `Start a ${countdown(typed)} timer`, hint: 'Watch', keys: q, run: () => startTimerFor(typed, { remember: true }) }, ...matches.filter((c) => c.id !== 'watch-timer')];
+  }
+  const until = q ? parseUntil(q) : null;
+  if (until) {
+    matches = [{ id: 'timer-until', title: `Count down to ${until.label}`, hint: countdown(until.ms), keys: q, run: () => { const u = parseUntil(q); if (u) startTimerFor(u.ms); } }, ...matches];
   }
   if (cmdIndex >= matches.length) cmdIndex = 0;
   cmdList.replaceChildren();
@@ -2253,8 +2398,10 @@ window.sphereSite = {
       mode: watch.mode, text: l.main, period: l.period, sub: l.sub,
       ...watchAngles,
       stopwatch: { running: watch.sw.running, elapsed: swElapsed(), laps: watch.sw.laps.slice() },
-      timer: { running: watch.tm.running, left: tmLeft(), set: watch.tm.set, done: watch.tm.done },
-      settings: { sound: watch.sound, h24: clock24() },
+      timer: { running: watch.tm.running, left: tmLeft(), set: watch.tm.set, done: watch.tm.done, label: watch.tm.label, ring: timerRing },
+      settings: { sound: watch.sound, h24: clock24(), notify: watch.notify },
+      recent: watch.recent.slice(),
+      focusToday: watch.focus.day === todayKey() ? watch.focus.n : 0,
     };
   },
 };
@@ -2288,6 +2435,21 @@ if (document.fonts && document.fonts.ready) {
 reducedMotion.addEventListener?.('change', wake);
 coarsePointer.addEventListener?.('change', renderLockCard);   // e.g. a laptop that is also a tablet
 setInterval(() => { renderOpened(); if (selectedId && prefs.opened[selectedId]) renderLockCard(); }, 60000);
+// The home desk and last-opened times set in another tab show here too, and aren't overwritten by this one.
+window.addEventListener('storage', (e) => {
+  if (e.key !== PREFS_KEY || e.newValue == null) return;
+  let v = null;
+  try { v = JSON.parse(e.newValue); } catch (err) { return; }
+  if (!v || typeof v !== 'object') return;
+  prefs.home = DESK_BY_ID.has(v.home) ? v.home : null;
+  if (v.opened && typeof v.opened === 'object') prefs.opened = Object.assign({}, prefs.opened, v.opened);
+  if (typeof v.labels === 'boolean') { prefs.labels = v.labels; showLabels = v.labels; $('#cam-labels').setAttribute('aria-pressed', String(showLabels)); }
+  if (v.homeTipDone) { prefs.homeTipDone = true; $('#home-tip').hidden = true; }
+  renderHome();
+  renderOpened();
+  renderLockCard();
+  wake();
+});
 wake();
 
 console.info(

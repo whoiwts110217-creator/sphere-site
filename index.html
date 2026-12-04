@@ -165,11 +165,17 @@
           </form>
           <div class="timer-run" id="timer-run" hidden>
             <button type="button" class="btn btn-quiet" id="timer-plus">Add 1 minute</button>
+            <button type="button" class="btn btn-primary" id="timer-break" hidden>Take a 5-minute break</button>
           </div>
+          <div class="timer-quick" id="timer-quick" role="group" aria-label="Quick timers">
+            <button type="button" class="chip chip-small" id="timer-focus" data-quick-ms="1500000" data-quick-label="Focus">Focus 25</button>
+          </div>
+          <p class="focus-count" id="focus-count" hidden></p>
         </div>
         <div class="wp-settings" role="group" aria-label="Watch settings">
           <button type="button" class="btn btn-text toggle" id="watch-sound" aria-pressed="true">Sound</button>
           <button type="button" class="btn btn-text toggle" id="watch-24h" aria-pressed="false">24-hour clock</button>
+          <button type="button" class="btn btn-text toggle" id="watch-notify" aria-pressed="false" hidden>Alert in other tabs</button>
         </div>
       </section>
       <aside class="home-tip" id="home-tip" aria-label="Tip" hidden>

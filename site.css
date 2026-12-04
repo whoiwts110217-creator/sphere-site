@@ -1045,6 +1045,12 @@ html.calm *, html.calm *::before, html.calm *::after { transition-duration: 0.01
   border-radius: 3px;
 }
 .timer-run { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.timer-quick { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.timer-quick .chip { font-variant-numeric: tabular-nums; }
+.timer-quick .chip[data-quick-label] { border-color: color-mix(in srgb, var(--straw) 60%, transparent); }
+.focus-count { font-size: var(--fs-1); color: var(--chalk-2); }
+.focus-count[hidden], #timer-break[hidden], #watch-notify[hidden] { display: none; }
+.laps .lap-live > * { color: var(--chalk-2); font-style: italic; }
 .wp-settings { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 var(--s4); }
 .toggle { --btn-h: 44px; text-decoration: none; gap: var(--s2); }
 .toggle::before {
@@ -1085,6 +1091,12 @@ html.calm *, html.calm *::before, html.calm *::after { transition-duration: 0.01
 .lost .l-orbit, .lost .l-moon { stroke: var(--straw); }
 .lost .l-moon { fill: var(--ground); }
 .lost .l-mark { fill: var(--chalk); }
+
+/* A phone turned sideways still shows the whole watch face under the masthead */
+@media (orientation: landscape) and (max-height: 600px) {
+  .hero { padding-top: var(--s2); }
+  .dial-stage { max-width: min(600px, calc(100svh - var(--masthead-h) - 24px)); }
+}
 
 /* ------------------------------------------------------------------ phones: every link and button at least 44px tall */
 @media (pointer: coarse) {
