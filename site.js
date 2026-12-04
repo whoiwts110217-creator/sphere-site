@@ -91,9 +91,17 @@ let calm = (() => {
 
 // ------------------------------------------------------------------ toast and announcements
 let toastTimer = null;
-function toast(text, ms = 2800) {
+function toast(text, ms = 2800, action = null) {
   const el = $('#toast');
   el.textContent = text;
+  if (action) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'toast-action';
+    b.textContent = action.label;
+    b.addEventListener('click', () => { clearTimeout(toastTimer); el.hidden = true; action.run(); });
+    el.append(b);
+  }
   el.hidden = false;
   el.classList.remove('is-hiding');
   clearTimeout(toastTimer);
@@ -862,6 +870,7 @@ function readWatch(w) {
     sound: w.sound !== false,
     h24: typeof w.h24 === 'boolean' ? w.h24 : null,
     notify: w.notify === true,
+    awake: w.awake === true,
     recent: Array.isArray(w.recent) ? w.recent.filter((x) => Number.isFinite(x) && x >= 1000 && x <= TIMER_MAX).slice(0, 3) : [],
     focus: w.focus && w.focus.day === todayKey() ? { day: w.focus.day, n: Math.max(0, Math.floor(num(w.focus.n, 0))) } : { day: todayKey(), n: 0 },
   };
@@ -957,7 +966,7 @@ function chime() {
 
 // Keep the screen awake while a stopwatch or timer runs, so a phone on the wrist doesn't sleep.
 async function syncWakeLock() {
-  const want = (watch.sw.running || watch.tm.running) && !document.hidden && 'wakeLock' in navigator;
+  const want = (watch.sw.running || watch.tm.running || watch.awake) && !document.hidden && 'wakeLock' in navigator;
   try {
     if (want && !wakeLock) {
       const lock = await navigator.wakeLock.request('screen');
@@ -987,7 +996,7 @@ function finishTimer(sound) {
     saveWatch();
   }
   if (sound) toast(label === 'Focus' ? 'Focus session done. Take a break?' : label === 'Break' ? 'Break over.' : 'Time’s up.', 5000);
-  if (sound) notifyDone(label);
+  if (sound) { notifyDone(label); ringOn(); }
   announce(label === 'Focus' ? 'Focus session done. Time for a break.' : 'Timer done. Time’s up.');
   renderWatch();
   syncWakeLock();
@@ -1003,6 +1012,17 @@ function notifyDone(label) {
     });
   } catch (e) { /* some browsers only notify from an installed app */ }
 }
+// A finished timer keeps chiming every 5 seconds until you touch the page or press a key, for up to a minute.
+let ringTimer = 0;
+function ringOn() {
+  ringOff();
+  const started = Date.now();
+  ringTimer = setInterval(() => {
+    if (!watch.tm.done || Date.now() - started > 60000) ringOff(); else chime();
+  }, 5000);
+}
+function ringOff() { clearInterval(ringTimer); ringTimer = 0; }
+['pointerdown', 'keydown'].forEach((t) => document.addEventListener(t, () => { if (ringTimer) ringOff(); }, true));
 function checkTimer(sound = true) {
   if (watch.tm.running && Date.now() >= watch.tm.end) finishTimer(sound);
 }
@@ -1212,18 +1232,36 @@ function watchSecondary() {
       sw.laps.push(swElapsed());
       if (sw.laps.length > 99) sw.laps.shift();
       announce(`Lap ${sw.laps.length}.`);
-    } else { sw.acc = 0; sw.laps = []; announce('Stopwatch reset.'); }
+    } else {
+      const was = { acc: sw.acc, laps: sw.laps.slice() };
+      sw.acc = 0; sw.laps = [];
+      announce('Stopwatch reset.');
+      if (was.acc > 0) toast('Stopwatch reset.', 6000, { label: 'Undo', run: () => undoReset(() => { Object.assign(watch.sw, { running: false }, was); }, 'Stopwatch back.') });
+    }
   } else if (watch.mode === 'timer') {
     if (tmIdle()) { stepTimer(-1); return; }
+    const was = Object.assign({}, watch.tm, { left: tmLeft() });
     clearDone();
     watch.tm.running = false;
     watch.tm.left = watch.tm.set;
     announce(`Timer reset to ${countdown(watch.tm.set)}.`);
+    if (!was.done) toast(`Timer reset to ${countdown(watch.tm.set)}.`, 6000, { label: 'Undo', run: () => undoReset(() => {
+      if (was.running && was.end > Date.now()) Object.assign(watch.tm, { running: true, end: was.end, left: was.left, label: was.label });
+      else Object.assign(watch.tm, { running: false, left: was.left, label: was.label });
+    }, 'Timer back.') });
   }
   saveWatch();
   renderWatch();
   scheduleWatch();
   syncWakeLock();
+}
+function undoReset(restore, said) {
+  restore();
+  saveWatch();
+  renderWatch();
+  scheduleWatch();
+  syncWakeLock();
+  announce(said);
 }
 wMode.addEventListener('click', cycleWatchMode);
 wPrimary.addEventListener('click', watchPrimary);
@@ -1336,14 +1374,23 @@ function renderWatchPanel() {
   if (mode === 'timer') renderTimerPart();
   $('#watch-sound').setAttribute('aria-pressed', String(watch.sound));
   $('#watch-24h').setAttribute('aria-pressed', String(clock24()));
+  $('#watch-awake').setAttribute('aria-pressed', String(watch.awake));
   $('#watch-notify').setAttribute('aria-pressed', String(watch.notify && typeof Notification === 'function' && Notification.permission === 'granted'));
 }
+// Phones with a share sheet share laps and desk links; everything else copies them.
+const canShare = () => typeof navigator.share === 'function' && coarsePointer.matches;
+function shareOrCopy(data, copied, failText) {
+  const copy = () => {
+    const fail = () => toast(failText, 6000);
+    try { navigator.clipboard.writeText(data.url || data.text).then(() => toast(copied), fail); } catch (e) { fail(); }
+  };
+  if (!canShare()) { copy(); return; }
+  navigator.share(data).catch((e) => { if (!e || e.name !== 'AbortError') copy(); });
+}
+$('#laps-copy').textContent = canShare() ? 'Share laps' : 'Copy laps';
 $('#laps-copy').addEventListener('click', () => {
   const n = watch.sw.laps.length;
-  const fail = () => toast('Couldn’t copy the laps in this browser.', 4000);
-  try {
-    navigator.clipboard.writeText(lapsText()).then(() => toast(n === 1 ? '1 lap copied.' : `${n} laps copied.`), fail);
-  } catch (e) { fail(); }
+  shareOrCopy({ title: 'Laps', text: lapsText() }, n === 1 ? '1 lap copied.' : `${n} laps copied.`, 'Couldn’t copy the laps in this browser.');
 });
 $('#timer-set').addEventListener('submit', (e) => {
   e.preventDefault();
@@ -1360,6 +1407,15 @@ $('#timer-quick').addEventListener('click', (e) => {
   const b = e.target.closest('[data-quick-ms]');
   if (!b) return;
   startTimerFor(Number(b.dataset.quickMs), { label: b.dataset.quickLabel || '' });
+});
+const awakeBtn = $('#watch-awake');
+awakeBtn.hidden = !('wakeLock' in navigator);
+awakeBtn.addEventListener('click', () => {
+  watch.awake = !watch.awake;
+  saveWatch();
+  renderWatchPanel();
+  syncWakeLock();
+  toast(watch.awake ? 'The screen stays on while SPHERE is open.' : 'The screen can sleep again.');
 });
 // Alerts while you're in another tab: only where the browser can show them (not iPhone Safari tabs).
 const notifyBtn = $('#watch-notify');
@@ -1749,10 +1805,7 @@ function deskLink(d) {
 
 function copyLink(d) {
   const url = deskLink(d);
-  const fail = () => toast(`Couldn’t copy. The link is ${url}`, 6000);
-  try {
-    navigator.clipboard.writeText(url).then(() => toast(`Link to ${d.name} copied.`), fail);
-  } catch (e) { fail(); }
+  shareOrCopy({ title: `${d.name} on Caveman Focus`, url }, `Link to ${d.name} copied.`, `Couldn’t copy. The link is ${url}`);
 }
 
 function noteOpened(id) {
@@ -1853,7 +1906,7 @@ function renderLockCard() {
   const copy = document.createElement('button');
   copy.type = 'button';
   copy.className = 'btn btn-text';
-  copy.textContent = 'Copy link';
+  copy.textContent = canShare() ? 'Share link' : 'Copy link';
   copy.addEventListener('click', () => copyLink(d));
   const clear = document.createElement('button');
   clear.type = 'button';
@@ -1963,11 +2016,15 @@ $$('tr[data-desk]').forEach((tr) => {
 // Remember when each desk was last opened from this page (this browser only)
 function onLinkUse(e) {
   const a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
-  if (!a) return;
+  if (!a || navigator.onLine === false) return;
   const id = URL_TO_DESK.get(trimSlash(a.href));
   if (id) noteOpened(id);
 }
 document.addEventListener('click', onLinkUse, true);
+$$('.parts tbody tr[data-desk]').forEach((tr) => tr.addEventListener('click', (e) => {
+  if (e.target.closest('a, button') || String(window.getSelection?.() || '')) return;   // a link, or selecting text
+  $('.desk-link', tr)?.click();
+}));
 document.addEventListener('auxclick', onLinkUse, true);
 
 // ------------------------------------------------------------------ pointer, touch and keyboard on the sphere

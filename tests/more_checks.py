@@ -580,3 +580,131 @@ def run3c(browser, BASE, OUT, check, SITE):
     none = page.inner_text("#cmd-status")
     check("finder: screen readers hear how many matches there are", status == (f"{n} matches." if n != 1 else "1 match.") and none == "No matches.", f"{status} / {none}")
     ctx.close()
+
+
+SHARE_PROBE = "window.__shared = []; navigator.share = async (d) => { window.__shared.push(d); };"
+WAKE_PROBE = "window.__wake = []; Object.defineProperty(navigator, 'wakeLock', {configurable: true, value: {request: async () => { window.__wake.push('on'); return {release: async () => { window.__wake.push('off'); }, addEventListener() {}}; }}});"
+
+
+def run4(browser, BASE, OUT, check, SITE):
+    import re
+    state = lambda page: page.evaluate("window.sphereSite.watchState()")
+
+    # Undo a reset; the chime repeats until you touch the page
+    ctx = browser.new_context(**PHONE, color_scheme="dark")
+    ctx.add_init_script(PROBES)
+    page = ctx.new_page()
+    page.goto(BASE + "#stopwatch", wait_until="networkidle")
+    page.wait_for_timeout(300)
+    page.tap("#watch-primary")
+    page.wait_for_timeout(300)
+    page.tap("#watch-secondary")
+    page.wait_for_timeout(300)
+    page.tap("#watch-primary")
+    before = state(page)["stopwatch"]
+    page.tap("#watch-secondary")
+    page.wait_for_timeout(150)
+    reset = state(page)["stopwatch"]
+    page.click("#toast .toast-action")
+    page.wait_for_timeout(150)
+    after = state(page)["stopwatch"]
+    check("undo: an accidental stopwatch reset can be undone", reset["elapsed"] == 0 and after["elapsed"] == before["elapsed"] and after["laps"] == before["laps"], json.dumps([before, after]))
+    page.goto(BASE + "#timer-10", wait_until="networkidle")
+    page.wait_for_timeout(300)
+    page.tap("#watch-primary")
+    page.wait_for_timeout(1200)
+    page.tap("#watch-secondary")
+    page.wait_for_timeout(150)
+    page.click("#toast .toast-action")
+    page.wait_for_timeout(150)
+    st = state(page)["timer"]
+    check("undo: a timer reset by mistake keeps running after Undo", st["running"] and 590000 <= st["left"] <= 599500, json.dumps(st))
+    page.tap("#watch-primary")
+    page.tap("#watch-secondary")
+    page.fill("#timer-min", "0")
+    page.fill("#timer-sec", "1")
+    page.tap("#timer-start")
+    page.wait_for_timeout(1500)
+    first = page.evaluate("window.__osc")
+    page.wait_for_timeout(5300)
+    second = page.evaluate("window.__osc")
+    page.keyboard.press("Shift")
+    page.wait_for_timeout(5300)
+    third = page.evaluate("window.__osc")
+    check("chime: it repeats until you touch the page or press a key", first > 0 and second >= 2 * first and third == second, f"{first} -> {second} -> {third}")
+    ctx.close()
+
+    # Phones share laps and desk links through the share sheet
+    ctx = browser.new_context(**PHONE, color_scheme="dark")
+    ctx.add_init_script(SHARE_PROBE)
+    page = ctx.new_page()
+    page.goto(BASE + "#stopwatch", wait_until="networkidle")
+    page.wait_for_timeout(300)
+    page.tap("#watch-primary")
+    page.wait_for_timeout(200)
+    page.tap("#watch-secondary")
+    page.tap("#watch-primary")
+    label = page.inner_text("#laps-copy")
+    page.tap("#laps-copy")
+    page.wait_for_timeout(150)
+    page.evaluate("window.sphereSite.focusBeacon('images')")
+    page.wait_for_timeout(500)
+    link_label = page.inner_text("#lock-card .lock-small button:nth-child(2)")
+    page.tap("#lock-card .lock-small button:nth-child(2)")
+    page.wait_for_timeout(150)
+    shared = page.evaluate("window.__shared")
+    check("share: on phones, laps go to the share sheet", label == "Share laps" and shared and shared[0]["text"].startswith("Stopwatch "), f"{label} {json.dumps(shared)[:120]}")
+    check("share: on phones, a desk link goes to the share sheet", link_label == "Share link" and len(shared) == 2 and shared[1].get("url", "").endswith("#images"), f"{link_label} {json.dumps(shared)[-120:]}")
+    ctx.close()
+
+    # Keep screen on
+    ctx = browser.new_context(**PHONE, color_scheme="dark")
+    ctx.add_init_script(WAKE_PROBE)
+    page = ctx.new_page()
+    page.goto(BASE, wait_until="networkidle")
+    page.wait_for_timeout(300)
+    vis = page.is_visible("#watch-awake")
+    page.tap("#watch-awake")
+    page.wait_for_timeout(200)
+    on = page.evaluate("window.__wake.slice()")
+    page.reload(wait_until="networkidle")
+    page.wait_for_timeout(400)
+    kept = page.evaluate("window.__wake.slice()")
+    page.tap("#watch-awake")
+    page.wait_for_timeout(200)
+    off = page.evaluate("window.__wake.slice()")
+    check("watch: Keep screen on holds the screen awake, and is remembered", vis and on == ["on"] and kept == ["on"] and off == ["on", "off"], json.dumps([on, kept, off]))
+    ctx.close()
+
+    # The whole desk row opens its desk
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800}, color_scheme="dark")
+    ctx.route(HQ + "/**", lambda r: r.fulfill(status=200, content_type="text/html", body="<title>HQ</title>"))
+    page = ctx.new_page()
+    page.goto(BASE, wait_until="networkidle")
+    page.wait_for_timeout(300)
+    page.click("tr[data-desk=notes] td:last-child")
+    page.wait_for_url(HQ + "/?desk=notes", timeout=5000)
+    check("desks: clicking anywhere on a desk row opens that desk", page.url == HQ + "/?desk=notes", page.url)
+    ctx.close()
+
+    # Questions: the short links, listed where people can find them
+    keys = set(re.findall(r"'?([a-z0-9-]+)'?: (?:HQ|ROOMS|'/)", (SITE / "404.html").read_text()))
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800})
+    page = ctx.new_page()
+    page.goto(BASE + "#faq-links", wait_until="networkidle")
+    paths = page.evaluate("[...document.querySelectorAll('#faq-links a')].map((a) => new URL(a.href).pathname)")
+    listed = [p.strip("/").split("/")[0] for p in paths]
+    check("questions: the short links are listed, and each one works", len(paths) >= 10 and all(k in keys for k in listed), json.dumps([p for p, k in zip(paths, listed) if k not in keys]))
+    ctx.close()
+
+
+def run4b(browser, BASE, OUT, check, SITE):
+    import os
+    w, h = png_size(SITE / "og-image.png")
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800})
+    page = ctx.new_page()
+    page.goto(BASE, wait_until="domcontentloaded")
+    alt = page.evaluate("document.querySelector('meta[property=\"og:image:alt\"]').content")
+    ctx.close()
+    check("link previews: show the watch, at 1200x630 and small enough for messaging apps",
+          (w, h) == (1200, 630) and os.path.getsize(SITE / "og-image.png") < 300_000 and "watch" in alt, f"{w}x{h}, {os.path.getsize(SITE / 'og-image.png')} bytes, alt: {alt[:60]}")

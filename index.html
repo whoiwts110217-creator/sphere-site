@@ -34,7 +34,7 @@
 <meta property="og:image" content="https://cavemanfocus.si/og-image.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="A blue engineering-drawing style sphere with six numbered desk markers, ringed by a degree scale, next to the words Your work in orbit.">
+<meta property="og:image:alt" content="The SPHERE watch: an analog dial at ten past ten with a blueprint sphere at its center and a digital display, next to the words Your work in orbit.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="SPHERE: your work in orbit">
 <meta name="twitter:description" content="The front door to Caveman Focus. Turn the sphere, pick a desk, and sign in to get to work.">
@@ -50,9 +50,9 @@
 </script>
 <link rel="preload" href="fonts/big-shoulders-display.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/atkinson-hyperlegible-400.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="modulepreload" href="site.js?v=de8351d6a2">
+<link rel="modulepreload" href="site.js?v=c7e32422cb">
 <link rel="modulepreload" href="spin.js?v=115da1498d">
-<link rel="stylesheet" href="site.css?v=4b52e5a2cd">
+<link rel="stylesheet" href="site.css?v=e80b265508">
 </head>
 <body>
 <!--
@@ -181,6 +181,7 @@
           <button type="button" class="btn btn-text toggle" id="watch-sound" aria-pressed="true">Sound</button>
           <button type="button" class="btn btn-text toggle" id="watch-24h" aria-pressed="false">24-hour clock</button>
           <button type="button" class="btn btn-text toggle" id="watch-notify" aria-pressed="false" hidden>Alert in other tabs</button>
+          <button type="button" class="btn btn-text toggle" id="watch-awake" aria-pressed="false" hidden>Keep screen on</button>
         </div>
       </section>
       <p class="net-note" id="net-note" role="status" hidden>You’re offline. The watch keeps working; desks open once you’re back online.</p>
@@ -366,6 +367,14 @@
         <summary>Do I need Spider?</summary>
         <p>No. Spider is an optional extension for desktop Chrome or Edge. It keeps the spin here in step with Spider’s own SPHERE page. Phones and Cloud HQ work without it.</p>
       </details>
+      <details id="faq-links">
+        <summary>Are there short links?</summary>
+        <p>Yes. Type them straight into the address bar:</p>
+        <ul class="short-links">
+          <li><a class="link-plain" href="/tasks">cavemanfocus.si/tasks</a>, <a class="link-plain" href="/notes">/notes</a>, <a class="link-plain" href="/links">/links</a>, <a class="link-plain" href="/photos">/photos</a>, <a class="link-plain" href="/workbench">/workbench</a> and <a class="link-plain" href="/rooms">/rooms</a> open that desk in Cloud HQ.</li>
+          <li><a class="link-plain" href="/stopwatch">/stopwatch</a>, <a class="link-plain" href="/timer">/timer</a> and <a class="link-plain" href="/focus">/focus</a> open the watch that way. <a class="link-plain" href="/timer/10">/timer/10</a> readies a 10-minute timer.</li>
+        </ul>
+      </details>
       <details id="faq-colors">
         <summary>What do the marker colors mean?</summary>
         <p>They’re temper colors: the colors steel turns as it heats, from pale straw through bronze and purple to blue and gray. Each desk gets one, in key order.</p>
@@ -449,6 +458,6 @@
 
 <noscript><p class="noscript">The sphere needs JavaScript, but every desk is still one click away in the parts list.</p></noscript>
 
-<script type="module" src="site.js?v=de8351d6a2"></script>
+<script type="module" src="site.js?v=c7e32422cb"></script>
 </body>
 </html>

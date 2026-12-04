@@ -32,7 +32,13 @@ class Quiet(http.server.SimpleHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(body)
 
-srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=str(SITE)))
+class Server(http.server.ThreadingHTTPServer):
+    def handle_error(self, request, client_address):
+        # The browser hangs up on requests it no longer needs (a page left mid-load); that's not a failure.
+        if not isinstance(sys.exc_info()[1], (BrokenPipeError, ConnectionResetError)):
+            super().handle_error(request, client_address)
+
+srv = Server(("127.0.0.1", 0), functools.partial(Quiet, directory=str(SITE)))
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 BASE = f"http://127.0.0.1:{srv.server_address[1]}/"
 
@@ -354,6 +360,8 @@ with sync_playwright() as p:
     more_checks.run3(browser, BASE, OUT, check, SITE)
     more_checks.run3b(browser, BASE, OUT, check, SITE)
     more_checks.run3c(browser, BASE, OUT, check, SITE)
+    more_checks.run4(browser, BASE, OUT, check, SITE)
+    more_checks.run4b(browser, BASE, OUT, check, SITE)
     browser.close()
 
 srv.shutdown()

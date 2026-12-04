@@ -2,14 +2,14 @@
    After one visit, the front door and the watch open without a signal.
    Pages always come from the network first, so a connection always gets the newest version;
    the cached copy is only used when the network fails. tests/stamp.py writes VERSION and SHELL. */
-const VERSION = 'e07cc6a762';
-const SHELL = ["./", "site.css?v=4b52e5a2cd", "site.js?v=de8351d6a2", "spin.js?v=115da1498d", "404.html", "fonts/big-shoulders-display.woff2", "fonts/atkinson-hyperlegible-400.woff2", "fonts/atkinson-hyperlegible-700.woff2", "favicon.svg", "favicon-32.png", "apple-touch-icon.png", "icon-192.png", "manifest.webmanifest"];
+const VERSION = 'df6e79fad6';
+const SHELL = ["./", "site.css?v=e80b265508", "site.js?v=c7e32422cb", "spin.js?v=115da1498d", "404.html", "fonts/big-shoulders-display.woff2", "fonts/atkinson-hyperlegible-400.woff2", "fonts/atkinson-hyperlegible-700.woff2", "favicon.svg", "favicon-32.png", "apple-touch-icon.png", "icon-192.png", "manifest.webmanifest"];
 const CACHE = `sphere-${VERSION}`;
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE)
-      .then((cache) => cache.addAll(SHELL.map((url) => new Request(url, { cache: 'reload' }))))
+      .then((cache) => cache.addAll(SHELL))   // reuses what the first visit already downloaded
       .then(() => self.skipWaiting())
   );
 });

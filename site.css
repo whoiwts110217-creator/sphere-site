@@ -579,6 +579,8 @@ kbd {
 .parts tbody th { font-weight: 400; width: 30%; }
 .parts tbody td:last-child { color: var(--chalk-2); }
 .parts tbody tr { transition: background-color var(--fast) var(--ease), box-shadow var(--fast) var(--ease); }
+@media (hover: hover) { .parts tbody tr[data-desk] { cursor: pointer; } }   /* the whole row opens its desk */
+.short-links { margin: var(--s2) 0 0 1.1em; display: grid; gap: var(--s2); }
 .parts tbody tr.is-active { background: var(--wash); box-shadow: inset 3px 0 0 var(--tc); }
 .desk-link {
   font-family: var(--font-display);
@@ -921,6 +923,21 @@ dialog::backdrop { background: rgba(5, 14, 25, 0.72); }
   transition: opacity 200ms var(--ease), transform 200ms var(--ease);
 }
 .toast.is-hiding { opacity: 0; transform: translate(-50%, 8px); }
+.toast { display: flex; align-items: center; gap: var(--s3); }
+.toast[hidden] { display: none; }
+.toast-action {
+  min-height: 44px;
+  margin: calc(-1 * var(--s3)) calc(-1 * var(--s2)) calc(-1 * var(--s3)) 0;
+  padding: 0 var(--s3);
+  font: inherit;
+  font-weight: 700;
+  color: inherit;
+  background: none;
+  border: 0;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
 
 .noscript { margin: var(--s4); padding: var(--s4); border: 1px solid var(--straw); border-radius: 3px; }
 
