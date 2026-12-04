@@ -7,11 +7,12 @@ and saves screenshots.
 Usage: python3 tests/smoke_test.py [site_dir] [screenshot_dir]
 Set CHROME=/path/to/chrome to use an installed Chrome instead of Playwright's Chromium.
 Exits non-zero if any check fails."""
-import functools, http.server, json, os, sys, tempfile, threading
+import functools, http.server, json, os, re, sys, tempfile, threading
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 SITE = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else Path(__file__).resolve().parent.parent
+RELEASE_REV = re.search(r"<dt>Revision</dt><dd>([A-Z]+),", (SITE / "index.html").read_text()).group(1)
 OUT = Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else Path(tempfile.mkdtemp(prefix="sphere-shots-"))
 OUT.mkdir(parents=True, exist_ok=True)
 
@@ -212,7 +213,7 @@ with sync_playwright() as p:
     lock = page.inner_text("#lock-card")
     check("decide: the sphere lands on a desk", page.evaluate("document.getElementById('lock-card').classList.contains('is-locked')") and "Open" in lock, lock[:60])
     page.screenshot(path=str(OUT / "desktop-decided.png"))
-    check("api: revision is F", page.evaluate("window.sphereSite.revision") == "F")
+    check("api: revision matches the public release label", page.evaluate("window.sphereSite.revision") == RELEASE_REV)
     ctx.close()
 
     # Daylight Ops follows a light system setting when nothing is chosen
