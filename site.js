@@ -367,9 +367,16 @@ function toggleTheme() {
   toast(theme === 'light' ? 'Daylight Ops on.' : 'Night ops on.');
 }
 $('#theme-toggle').addEventListener('click', toggleTheme);
+// Back to automatic: forget the choice, so Daylight Ops follows the device's own light or dark setting again.
+function followDeviceTheme() {
+  try { localStorage.removeItem(THEME_KEY); } catch (e) { /* private mode */ }
+  applyTheme(lightQuery.matches ? 'light' : 'dark', false);
+  toast('Daylight Ops now follows this device’s setting.');
+}
 lightQuery.addEventListener?.('change', (e) => { if (!storedTheme()) applyTheme(e.matches ? 'light' : 'dark', false); });
 window.addEventListener('storage', (e) => {
   if (e.key === THEME_KEY && (e.newValue === 'light' || e.newValue === 'dark')) applyTheme(e.newValue, false);
+  if (e.key === THEME_KEY && e.newValue === null) applyTheme(lightQuery.matches ? 'light' : 'dark', false);
   if (e.key === CALM_KEY && e.newValue != null) { calm = e.newValue === '1' || e.newValue === 'true'; renderCalm(); wake(); }
 });
 
@@ -1788,6 +1795,8 @@ function driftAllowed() {
   return motionOK() && !selectedId && !spin.on && !drag && !pinch && !camGoal && !pirouette && !decide;
 }
 
+let lastDraw = 0, lastInput = 0;
+['pointerdown', 'keydown', 'wheel'].forEach((t) => window.addEventListener(t, () => { lastInput = performance.now(); }, { capture: true, passive: true }));
 function frame(now) {
   rafId = 0;
   const dt = lastNow ? Math.min(64, now - lastNow) : 16;
@@ -1855,11 +1864,16 @@ function frame(now) {
   if (!introRunning && introStart !== null) introStart = null;
   const pulsing = lockPulse && now - lockPulse < 700;
   const animating = moving || introRunning || pulsing || !!shooting || motionOK();
+  // Battery saver: while the screen is held awake on a wrist and nobody has touched the page for 10 seconds,
+  // the slow things (the seconds hand, the drift) are drawn 20 times a second instead of 60.
+  const busy = spin.on || decide || pirouette || camGoal || drag || pinch || introRunning || pulsing || Math.abs(velYaw) > 1e-6 || Math.abs(velPitch) > 1e-6;
+  const saving = wakeLock && !busy && !dirty && now - lastInput > 10000 && now - lastDraw < 48;
 
   cY = Math.cos(yaw); sY = Math.sin(yaw); cP = Math.cos(pitch); sP = Math.sin(pitch);
   if (spin.on) renderSpin(false);
-  if (animating || dirty) {
+  if ((animating || dirty) && !saving) {
     draw(now);
+    lastDraw = now;
     dirty = false;
   }
   if (animating && !rafId) rafId = requestAnimationFrame(frame);
@@ -2283,6 +2297,7 @@ function commands() {
     { id: 'spin-30', title: 'Spin 30 turns', hint: '30 turns a minute', keys: 'spin 30 turns x30 thirty calibrate', run: () => setSpin({ on: true, restart: true, rpm: 30, target: 30 }) },
     { id: 'spin-stop', title: 'Stop spinning', hint: 'Spin drive', keys: 'stop halt pause spin', run: () => setSpin({ on: false }) },
     { id: 'theme', title: theme === 'light' ? 'Turn Daylight Ops off' : 'Turn Daylight Ops on', hint: 'T', keys: 'daylight light dark theme day night whiteprint', run: toggleTheme },
+    { id: 'theme-auto', title: 'Match this device’s light or dark setting', hint: 'Theme', keys: 'auto automatic system device match follow theme light dark daylight', run: followDeviceTheme },
     { id: 'calm', title: calm ? 'Turn calm mode off' : 'Turn calm mode on', hint: 'Fewer effects', keys: 'calm motion quiet effects animation', run: toggleCalm },
     { id: 'recenter', title: 'Recenter the sphere', hint: 'R', keys: 'recenter reset home view center', run: recenter },
     { id: 'keys', title: 'Show keyboard shortcuts', hint: '?', keys: 'keys keyboard shortcuts help hotkeys', run: openKeys },
@@ -2323,7 +2338,9 @@ function parseDuration(q) {
 function renderMatches() {
   const q = cmdInput.value.trim().toLowerCase();
   const all = commands();
-  matches = q ? all.filter((c) => c.title.toLowerCase().includes(q) || c.keys.toLowerCase().includes(q)) : all;
+  // Every word has to appear somewhere, in any order: "photos open" finds Open Photos.
+  const words = q.split(/\s+/).filter(Boolean);
+  matches = q ? all.filter((c) => { const hay = `${c.title} ${c.keys}`.toLowerCase(); return words.every((w) => hay.includes(w)); }) : all;
   const typed = q ? parseDuration(q) : 0;
   if (typed >= 1000 && typed <= TIMER_MAX) {
     matches = [{ id: 'timer-typed', title: `Start a ${countdown(typed)} timer`, hint: 'Watch', keys: q, run: () => startTimerFor(typed, { remember: true }) }, ...matches.filter((c) => c.id !== 'watch-timer')];
