@@ -4,7 +4,7 @@ Public front door for **Caveman Focus**, deployed by GitHub Pages from `main` at
 
 All private data and AI work stays inside authenticated **Caveman Focus Cloud HQ** (`https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site`). This page holds no secrets, loads nothing from other sites and has no trackers.
 
-**Current revision G (4 Dec 2026).** The watch fits shorter phone viewports, accounts for the screen’s safe areas, and keeps long readouts inside the dial. Swiping vertically across the dial scrolls to the desks. Rev F introduced the working clock, stopwatch with laps, and countdown timer. The Spider contract is documented below.
+**Current revision H (4 Dec 2026).** The timer accepts hours, minutes, and seconds. You can preview the duration, set it without starting, and save named presets. A favorite preset can appear on the watch face. Rev G improved the watch fit and scrolling on compact phone screens.
 
 ## The idea
 
@@ -62,7 +62,7 @@ window.sphereSite.stopSpin();
 window.sphereSite.spinState();                     // { on, rpm, dir, target, base, since, at, by, turns, text, linked, yaw }
 window.sphereSite.focusBeacon('workbench');        // tasks, notes, links, images, workbench, hq
 window.sphereSite.beacons();
-window.sphereSite.revision;                        // 'G'
+window.sphereSite.revision;                        // 'H'
 ```
 
 Desk ids and every Cloud HQ link are unchanged from Rev C. `#tasks`, `#notes`, `#links`, `#images` (or `#photos`), `#workbench` and `#hq` in the address pick that desk on load.
