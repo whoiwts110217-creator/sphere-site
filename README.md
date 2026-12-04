@@ -4,7 +4,7 @@ Public front door for **Caveman Focus**, deployed by GitHub Pages from `main` at
 
 All private data and AI work stays inside authenticated **Caveman Focus Cloud HQ** (`https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site`). This page holds no secrets, loads nothing from other sites and has no trackers.
 
-**Current revision: F (3 Dec 2026).** Rev D rebuilt the page. Rev E added Daylight Ops, a home desk, last-opened times, Copy link, a shortcut sheet, Let the sphere decide, spin stats, and an automatic check on every change. Rev F turns the dial into a working watch: an analog face behind the sphere with moving hands, a digital display with the local time and date, a stopwatch with laps, and a countdown timer. Phones open on the whole watch face. The Spider contract below is unchanged.
+**Current revision G (4 Dec 2026).** The watch fits shorter phone viewports, accounts for the screen’s safe areas, and keeps long readouts inside the dial. Swiping vertically across the dial scrolls to the desks. Rev F introduced the working clock, stopwatch with laps, and countdown timer. The Spider contract is documented below.
 
 ## The idea
 
@@ -62,7 +62,7 @@ window.sphereSite.stopSpin();
 window.sphereSite.spinState();                     // { on, rpm, dir, target, base, since, at, by, turns, text, linked, yaw }
 window.sphereSite.focusBeacon('workbench');        // tasks, notes, links, images, workbench, hq
 window.sphereSite.beacons();
-window.sphereSite.revision;                        // 'E'
+window.sphereSite.revision;                        // 'G'
 ```
 
 Desk ids and every Cloud HQ link are unchanged from Rev C. `#tasks`, `#notes`, `#links`, `#images` (or `#photos`), `#workbench` and `#hq` in the address pick that desk on load.
