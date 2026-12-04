@@ -865,6 +865,8 @@ function readWatch(w) {
       start: swStart,
       acc: Math.max(0, num(sw.acc, 0)),
       laps: Array.isArray(sw.laps) ? sw.laps.filter((x) => Number.isFinite(x) && x >= 0).slice(-99) : [],
+      lapBase: Math.max(0, Math.floor(num(sw.lapBase, 0))),   // laps dropped off the front of the list (past 99)
+      lapPrev: Math.max(0, num(sw.lapPrev, 0)),               // the total at the last dropped lap
     },
     tm: {
       set,
@@ -930,7 +932,7 @@ function watchLines(now = Date.now()) {
   if (watch.mode === 'stopwatch') {
     const laps = watch.sw.laps;
     const n = laps.length;
-    const sub = n ? `Lap ${n}  ${fmtDur(laps[n - 1] - (n > 1 ? laps[n - 2] : 0), true)}` : 'Stopwatch';
+    const sub = n ? `Lap ${watch.sw.lapBase + n}  ${fmtDur(laps[n - 1] - (n > 1 ? laps[n - 2] : watch.sw.lapPrev), true)}` : 'Stopwatch';
     return { main: fmtDur(swElapsed(now), true), period: '', sub };
   }
   if (watch.mode === 'timer') {
@@ -1291,11 +1293,11 @@ function watchSecondary() {
     const sw = watch.sw;
     if (sw.running) {
       sw.laps.push(swElapsed());
-      if (sw.laps.length > 99) sw.laps.shift();
-      announce(`Lap ${sw.laps.length}.`);
+      if (sw.laps.length > 99) { sw.lapPrev = sw.laps.shift(); sw.lapBase += 1; }
+      announce(`Lap ${sw.lapBase + sw.laps.length}.`);
     } else {
-      const was = { acc: sw.acc, laps: sw.laps.slice() };
-      sw.acc = 0; sw.laps = [];
+      const was = { acc: sw.acc, laps: sw.laps.slice(), lapBase: sw.lapBase, lapPrev: sw.lapPrev };
+      sw.acc = 0; sw.laps = []; sw.lapBase = 0; sw.lapPrev = 0;
       announce('Stopwatch reset.');
       if (was.acc > 0) toast('Stopwatch reset.', 6000, { label: 'Undo', run: () => undoReset(() => { Object.assign(watch.sw, { running: false }, was); }, 'Stopwatch back.') });
     }
@@ -1332,7 +1334,7 @@ wAdjust.addEventListener('click', () => { primeAudio(); stepTimer(1); });
 // --- the watch panel under the dial: laps, a typed timer, and the watch's own settings
 function lapSplits() {
   const l = watch.sw.laps;
-  return l.map((t, i) => t - (i ? l[i - 1] : 0));
+  return l.map((t, i) => t - (i ? l[i - 1] : watch.sw.lapPrev));
 }
 function renderLaps() {
   const laps = watch.sw.laps;
@@ -1350,7 +1352,7 @@ function renderLaps() {
     const tr = document.createElement('tr');
     const th = document.createElement('th');
     th.scope = 'row';
-    th.textContent = `Lap ${i + 1}`;
+    th.textContent = `Lap ${watch.sw.lapBase + i + 1}`;
     const td = document.createElement('td');
     if (i === fast || i === slow) {
       const tag = document.createElement('span');
@@ -1382,14 +1384,16 @@ function renderLiveLap() {
   }
   if (body.firstChild !== live) body.prepend(live);
   const laps = watch.sw.laps, now = swElapsed();
-  live.children[0].textContent = `Lap ${laps.length + 1}`;
+  live.children[0].textContent = `Lap ${watch.sw.lapBase + laps.length + 1}`;
   live.children[1].textContent = fmtDur(now - laps[laps.length - 1], true);
   live.children[2].textContent = fmtDur(now, true);
 }
 function lapsText() {
   const laps = watch.sw.laps, splits = lapSplits();
-  const lines = [`Stopwatch ${fmtDur(swElapsed(), true)}`];
-  splits.forEach((x, i) => lines.push(`Lap ${i + 1}  ${fmtDur(x, true)}  (total ${fmtDur(laps[i], true)})`));
+  const d = new Date();
+  const at = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hourCycle: clock24() ? 'h23' : 'h12' });
+  const lines = [`Stopwatch ${fmtDur(swElapsed(), true)}, ${dateFmt.format(d)} at ${at}`];
+  splits.forEach((x, i) => lines.push(`Lap ${watch.sw.lapBase + i + 1}  ${fmtDur(x, true)}  (total ${fmtDur(laps[i], true)})`));
   return lines.join('\n');
 }
 function renderTimerPart() {
@@ -2600,7 +2604,7 @@ window.sphereSite = {
     return {
       mode: watch.mode, text: l.main, period: l.period, sub: l.sub,
       ...watchAngles,
-      stopwatch: { running: watch.sw.running, elapsed: swElapsed(), laps: watch.sw.laps.slice() },
+      stopwatch: { running: watch.sw.running, elapsed: swElapsed(), laps: watch.sw.laps.slice(), lapCount: watch.sw.lapBase + watch.sw.laps.length },
       timer: { running: watch.tm.running, left: tmLeft(), set: watch.tm.set, done: watch.tm.done, label: watch.tm.label, ring: timerRing },
       settings: { sound: watch.sound, h24: clock24(), notify: watch.notify },
       recent: watch.recent.slice(),

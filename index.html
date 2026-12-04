@@ -51,7 +51,7 @@
 </script>
 <link rel="preload" href="fonts/big-shoulders-display.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/atkinson-hyperlegible-400.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="modulepreload" href="site.js?v=33886a1215">
+<link rel="modulepreload" href="site.js?v=44015ea1cb">
 <link rel="modulepreload" href="spin.js?v=115da1498d">
 <link rel="stylesheet" href="site.css?v=23431b78c4">
 </head>
@@ -416,7 +416,7 @@
     <h2 id="finder-title" class="sr-only">Find a desk or a command</h2>
     <div class="finder-bar">
       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
-      <input id="cmd-input" type="text" placeholder="Type a desk or a command" autocomplete="off" spellcheck="false"
+      <input id="cmd-input" type="text" placeholder="A desk, a command, or a time like 10 min" autocomplete="off" spellcheck="false"
         role="combobox" aria-expanded="true" aria-controls="cmd-list" aria-autocomplete="list" aria-label="Find a desk or a command">
       <button type="button" class="btn btn-text" id="finder-close">Close</button>
     </div>
@@ -462,6 +462,7 @@
     </tbody>
   </table>
   <p class="keys-note">With the sphere selected: the arrow keys turn it, <kbd>+</kbd> and <kbd>−</kbd> zoom, and <kbd>Enter</kbd> opens the picked desk.</p>
+  <p class="keys-note">In the finder, type a time to start a timer: <kbd>10 min</kbd>, <kbd>1:30</kbd>, <kbd>90s</kbd> or <kbd>until 5 pm</kbd>.</p>
   <form method="dialog" class="sheet-actions"><button class="btn btn-quiet">Close</button></form>
 </dialog>
 
@@ -469,6 +470,6 @@
 
 <noscript><p class="noscript">The sphere needs JavaScript, but every desk is still one click away in the parts list.</p></noscript>
 
-<script type="module" src="site.js?v=33886a1215"></script>
+<script type="module" src="site.js?v=44015ea1cb"></script>
 </body>
 </html>
