@@ -708,3 +708,48 @@ def run4b(browser, BASE, OUT, check, SITE):
     ctx.close()
     check("link previews: show the watch, at 1200x630 and small enough for messaging apps",
           (w, h) == (1200, 630) and os.path.getsize(SITE / "og-image.png") < 300_000 and "watch" in alt, f"{w}x{h}, {os.path.getsize(SITE / 'og-image.png')} bytes, alt: {alt[:60]}")
+
+
+def run4c(browser, BASE, OUT, check, SITE):
+    state = lambda page: page.evaluate("window.sphereSite.watchState()")
+    ctx = browser.new_context(**PHONE, color_scheme="dark")
+    ctx.add_init_script(PROBES)
+    page = ctx.new_page()
+    page.clock.install()
+    errs = []
+    page.on("pageerror", lambda e: errs.append(str(e)))
+    page.goto(BASE + "#timer-10", wait_until="networkidle")
+    page.wait_for_timeout(300)
+    page.tap("#watch-primary")
+    page.click("#extra-add summary")
+    page.fill("#extra-name", "Primer")
+    page.fill("#extra-min", "30")
+    page.click("#extra-start")
+    page.wait_for_timeout(300)
+    row = page.inner_text("#extra-list li").replace("\n", " ").replace("\t", " ")
+    st = state(page)
+    check("more timers: a named timer runs beside the main one", st["timer"]["running"] and len(st["extra"]) == 1 and row.startswith("Primer") and ("29:5" in row or "30:00" in row), row)
+    page.tap("#watch-primary")   # pause the main timer; only Primer runs on
+    page.clock.fast_forward("30:02")
+    page.wait_for_timeout(400)
+    toast = page.inner_text("#toast") if page.is_visible("#toast") else ""
+    row = page.inner_text("#extra-list li").replace("\n", " ").replace("\t", " ")
+    check("more timers: each one chimes and says its name when it ends", "Primer: time’s up." in toast and "Time’s up" in row and page.evaluate("window.__osc") > 0, f"{toast!r} / {row!r}")
+    page.click("#extra-list [data-remove]")
+    page.wait_for_timeout(150)
+    page.screenshot(path=str(OUT / "phone-more-timers.png"))
+    check("more timers: Clear removes a finished one", state(page)["extra"] == [] and not page.is_visible("#extra-list"))
+    check("more timers: no page errors", not errs, "; ".join(errs[:3]))
+    ctx.close()
+
+    ctx = browser.new_context(**PHONE, color_scheme="dark")
+    page = ctx.new_page()
+    page.goto(BASE, wait_until="networkidle")
+    phone = page.evaluate("[getComputedStyle(document.querySelector('.spider-phone')).display, getComputedStyle(document.querySelector('#bridge-panel .panel-actions')).display]")
+    ctx.close()
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800})
+    page = ctx.new_page()
+    page.goto(BASE, wait_until="networkidle")
+    desk = page.evaluate("[getComputedStyle(document.querySelector('.spider-phone')).display, getComputedStyle(document.querySelector('#bridge-panel .panel-actions')).display]")
+    ctx.close()
+    check("phone: the Spider panel shrinks to one line, since Spider is a desktop extension", phone == ["block", "none"] and desk[0] == "none" and desk[1] != "none", json.dumps([phone, desk]))

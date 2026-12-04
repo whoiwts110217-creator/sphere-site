@@ -871,6 +871,8 @@ function readWatch(w) {
     h24: typeof w.h24 === 'boolean' ? w.h24 : null,
     notify: w.notify === true,
     awake: w.awake === true,
+    extra: Array.isArray(w.extra) ? w.extra.filter((x) => x && Number.isFinite(x.end) && Number.isFinite(x.set)).slice(0, 6)
+      .map((x) => ({ id: String(x.id || Math.random().toString(36).slice(2, 8)), name: String(x.name || '').slice(0, 24), set: x.set, end: x.end, done: !!x.done })) : [],
     recent: Array.isArray(w.recent) ? w.recent.filter((x) => Number.isFinite(x) && x >= 1000 && x <= TIMER_MAX).slice(0, 3) : [],
     focus: w.focus && w.focus.day === todayKey() ? { day: w.focus.day, n: Math.max(0, Math.floor(num(w.focus.n, 0))) } : { day: todayKey(), n: 0 },
   };
@@ -966,7 +968,7 @@ function chime() {
 
 // Keep the screen awake while a stopwatch or timer runs, so a phone on the wrist doesn't sleep.
 async function syncWakeLock() {
-  const want = (watch.sw.running || watch.tm.running || watch.awake) && !document.hidden && 'wakeLock' in navigator;
+  const want = (watch.sw.running || watch.tm.running || watch.awake || extrasRunning()) && !document.hidden && 'wakeLock' in navigator;
   try {
     if (want && !wakeLock) {
       const lock = await navigator.wakeLock.request('screen');
@@ -1023,6 +1025,56 @@ function ringOn() {
 }
 function ringOff() { clearInterval(ringTimer); ringTimer = 0; }
 ['pointerdown', 'keydown'].forEach((t) => document.addEventListener(t, () => { if (ringTimer) ringOff(); }, true));
+// More timers: a few named ones that run beside the main timer, each with its own end.
+function extrasRunning() { return watch.extra.some((x) => !x.done); }
+function checkExtras(sound = true) {
+  const now = Date.now();
+  let changed = false;
+  watch.extra.forEach((x) => {
+    if (x.done || now < x.end) return;
+    x.done = true;
+    changed = true;
+    if (!sound) return;
+    chime();
+    const name = x.name || `${countdown(x.set)} timer`;
+    toast(`${name}: time’s up.`, 6000);
+    announce(`${name}: time’s up.`);
+    if (watch.notify && document.hidden && typeof Notification === 'function' && Notification.permission === 'granted') {
+      try { new Notification(`${name}: time’s up`, { tag: `sphere-${x.id}`, icon: 'icon-192.png' }); } catch (e) { /* ok */ }
+    }
+  });
+  if (changed) { saveWatch(); renderWatch(); syncWakeLock(); }
+}
+function renderExtras(now = Date.now()) {
+  const list = $('#extra-list');
+  list.hidden = !watch.extra.length;
+  const key = watch.extra.map((x) => `${x.id}:${x.done}`).join(',');
+  if (list.dataset.key !== key) {
+    list.dataset.key = key;
+    list.replaceChildren(...watch.extra.map((x) => {
+      const li = document.createElement('li');
+      li.className = 'extra' + (x.done ? ' is-done' : '');
+      li.dataset.id = x.id;
+      const name = document.createElement('span');
+      name.className = 'x-name';
+      name.textContent = x.name || `${countdown(x.set)} timer`;
+      const left = document.createElement('span');
+      left.className = 'x-left';
+      const rm = document.createElement('button');
+      rm.type = 'button';
+      rm.className = 'btn btn-text';
+      rm.dataset.remove = x.id;
+      rm.textContent = x.done ? 'Clear' : 'Cancel';
+      rm.setAttribute('aria-label', `${x.done ? 'Clear' : 'Cancel'} ${name.textContent}`);
+      li.append(name, left, rm);
+      return li;
+    }));
+  }
+  $$('.extra', list).forEach((li) => {
+    const x = watch.extra.find((e) => e.id === li.dataset.id);
+    if (x) li.querySelector('.x-left').textContent = x.done ? 'Time’s up' : countdown(Math.max(0, x.end - now));
+  });
+}
 function checkTimer(sound = true) {
   if (watch.tm.running && Date.now() >= watch.tm.end) finishTimer(sound);
 }
@@ -1132,6 +1184,8 @@ function scheduleWatch() {
 }
 function watchTick() {
   checkTimer();
+  checkExtras();
+  if (watch.mode === 'timer' && watch.extra.length) renderExtras();
   updateTitle();
   updateWatchReadout();
   if (watch.mode === 'stopwatch') renderLiveLap();
@@ -1356,6 +1410,7 @@ function renderTimerPart() {
   const ends = $('#timer-ends');
   ends.hidden = !tm.running;
   if (tm.running) ends.textContent = `Ends at ${new Date(tm.end).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hourCycle: clock24() ? 'h23' : 'h12' })}.`;
+  renderExtras();
   const fc = $('#focus-count');
   const n = watch.focus.day === todayKey() ? watch.focus.n : 0;
   fc.hidden = !n;
@@ -1402,6 +1457,28 @@ $('#timer-set').addEventListener('submit', (e) => {
   startTimerFor(ms, { remember: true });
 });
 $('#timer-plus').addEventListener('click', addMinute);
+$('#extra-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  primeAudio();
+  const min = Math.floor(Number($('#extra-min').value) || 0);
+  if (min < 1 || min > 1440) { toast('Type 1 to 1440 minutes.'); $('#extra-min').focus(); return; }
+  if (watch.extra.filter((x) => !x.done).length >= 5) { toast('Five extra timers at once is the limit.'); return; }
+  const name = $('#extra-name').value.trim().slice(0, 24);
+  watch.extra = watch.extra.filter((x) => !x.done).concat({ id: Math.random().toString(36).slice(2, 8), name, set: min * MIN, end: Date.now() + min * MIN, done: false });
+  $('#extra-name').value = '';
+  saveWatch();
+  renderWatch();
+  syncWakeLock();
+  announce(`${name || 'Timer'} running: ${countdown(min * MIN)}.`);
+});
+$('#extra-list').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-remove]');
+  if (!b) return;
+  watch.extra = watch.extra.filter((x) => x.id !== b.dataset.remove);
+  saveWatch();
+  renderWatch();
+  syncWakeLock();
+});
 $('#timer-break').addEventListener('click', () => startTimerFor(5 * MIN, { label: 'Break' }));
 $('#timer-quick').addEventListener('click', (e) => {
   const b = e.target.closest('[data-quick-ms]');
@@ -1610,7 +1687,7 @@ function drawLcd(now, cx, cy) {
   ctx.textBaseline = 'middle';
   ctx.fillText(lines.sub, cx, subY);
   // A straw dot in the corner while something runs in the background
-  if ((watch.sw.running && watch.mode !== 'stopwatch') || (watch.tm.running && watch.mode !== 'timer')) {
+  if ((watch.sw.running && watch.mode !== 'stopwatch') || ((watch.tm.running || extrasRunning()) && watch.mode !== 'timer')) {
     ctx.fillStyle = PAL.accent;
     ctx.beginPath();
     ctx.arc(x + w - r - 3 * sf, y + r + 3 * sf, Math.max(2.5, 3 * sf), 0, TAU);
@@ -2510,6 +2587,7 @@ window.sphereSite = {
       timer: { running: watch.tm.running, left: tmLeft(), set: watch.tm.set, done: watch.tm.done, label: watch.tm.label, ring: timerRing },
       settings: { sound: watch.sound, h24: clock24(), notify: watch.notify },
       recent: watch.recent.slice(),
+      extra: watch.extra.map((x) => ({ name: x.name, set: x.set, left: Math.max(0, x.end - Date.now()), done: x.done })),
       focusToday: watch.focus.day === todayKey() ? watch.focus.n : 0,
     };
   },
@@ -2526,6 +2604,7 @@ renderHome();
 renderOpened();
 renderLockCard();
 checkTimer(false);
+checkExtras(false);
 renderWatch();
 scheduleWatch();
 syncWakeLock();

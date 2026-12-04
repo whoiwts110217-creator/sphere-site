@@ -50,9 +50,9 @@
 </script>
 <link rel="preload" href="fonts/big-shoulders-display.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/atkinson-hyperlegible-400.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="modulepreload" href="site.js?v=c7e32422cb">
+<link rel="modulepreload" href="site.js?v=913f0c3b60">
 <link rel="modulepreload" href="spin.js?v=115da1498d">
-<link rel="stylesheet" href="site.css?v=e80b265508">
+<link rel="stylesheet" href="site.css?v=23431b78c4">
 </head>
 <body>
 <!--
@@ -176,6 +176,15 @@
             <button type="button" class="chip chip-small" id="timer-focus" data-quick-ms="1500000" data-quick-label="Focus">Focus 25</button>
           </div>
           <p class="focus-count" id="focus-count" hidden></p>
+          <ul class="extra-list" id="extra-list" aria-label="More timers" hidden></ul>
+          <details class="extra-add" id="extra-add">
+            <summary>Another timer</summary>
+            <form class="timer-set" id="extra-form" novalidate>
+              <label class="ts-field ts-name"><span>Name</span><input id="extra-name" type="text" maxlength="24" autocomplete="off" placeholder="Primer"></label>
+              <label class="ts-field"><span>Minutes</span><input id="extra-min" type="number" inputmode="numeric" min="1" max="1440" step="1" autocomplete="off" value="10"></label>
+              <button class="btn btn-quiet" type="submit" id="extra-start">Start</button>
+            </form>
+          </details>
         </div>
         <div class="wp-settings" role="group" aria-label="Watch settings">
           <button type="button" class="btn btn-text toggle" id="watch-sound" aria-pressed="true">Sound</button>
@@ -330,6 +339,7 @@
       </div>
       <p id="bridge-summary" class="bridge-summary">Looking for the Spider extension in this browser.</p>
       <p class="aside">Spider is optional. Phones and Cloud HQ work fine without it.</p>
+      <p class="spider-phone">Spider is a desktop extension for Chrome or Edge, so there’s nothing to set up on a phone.</p>
       <div class="panel-actions">
         <button id="bridge-recheck" class="btn btn-quiet" type="button">Check again</button>
       </div>
@@ -458,6 +468,6 @@
 
 <noscript><p class="noscript">The sphere needs JavaScript, but every desk is still one click away in the parts list.</p></noscript>
 
-<script type="module" src="site.js?v=c7e32422cb"></script>
+<script type="module" src="site.js?v=913f0c3b60"></script>
 </body>
 </html>

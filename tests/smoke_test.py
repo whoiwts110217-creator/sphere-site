@@ -362,6 +362,7 @@ with sync_playwright() as p:
     more_checks.run3c(browser, BASE, OUT, check, SITE)
     more_checks.run4(browser, BASE, OUT, check, SITE)
     more_checks.run4b(browser, BASE, OUT, check, SITE)
+    more_checks.run4c(browser, BASE, OUT, check, SITE)
     browser.close()
 
 srv.shutdown()

@@ -1090,6 +1090,19 @@ html.calm *, html.calm *::before, html.calm *::after { transition-duration: 0.01
 }
 .focus-count[hidden], #timer-break[hidden], #watch-notify[hidden] { display: none; }
 .laps .lap-live > * { color: var(--chalk-2); font-style: italic; }
+/* More timers: a few named ones beside the main timer, for jobs that run at once */
+.extra-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s1); }
+.extra-list[hidden] { display: none; }
+.extra { display: flex; align-items: center; gap: var(--s3); padding: var(--s1) 0 var(--s1) var(--s3); border-left: 3px solid var(--straw); }
+.extra.is-done { border-left-color: var(--chalk-3); }
+.extra .x-name { flex: 1; min-width: 0; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.extra .x-left { font-variant-numeric: tabular-nums; color: var(--chalk-2); }
+.extra.is-done .x-left { color: var(--accent-ink); font-weight: 700; }
+.extra .btn-text { --btn-h: 44px; }
+.extra-add summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; color: var(--chalk-2); }
+.extra-add .timer-set { margin-top: var(--s2); }
+.ts-name input { width: 9em; }
+.spider-phone { display: none; color: var(--chalk-2); }
 .wp-settings { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 var(--s4); }
 .toggle { --btn-h: 44px; text-decoration: none; gap: var(--s2); }
 .toggle::before {
@@ -1152,9 +1165,12 @@ html.calm *, html.calm *::before, html.calm *::after { transition-duration: 0.01
   button[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: 2px; }
   .toggle[aria-pressed="true"]::before { forced-color-adjust: none; background: Highlight; border-color: Highlight; box-shadow: none; }
 }
-/* Touch-only phones have no keyboard, so the footer skips the keyboard shortcuts row */
+/* Touch-only phones have no keyboard, so the footer skips the keyboard shortcuts row,
+   and the Spider panel (a desktop extension) shrinks to one line */
 @media (hover: none) and (pointer: coarse) {
   .tb-keys { display: none; }
+  .spider-panel .bridge-summary, .spider-panel .aside, .spider-panel .panel-actions, .spider-panel .howto { display: none; }
+  .spider-panel .spider-phone { display: block; }
 }
 
 /* ------------------------------------------------------------------ print */
