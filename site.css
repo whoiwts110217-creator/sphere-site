@@ -1152,11 +1152,12 @@ html.calm *, html.calm *::before, html.calm *::after { transition-duration: 0.01
 
 /* ------------------------------------------------------------------ phones: every link and button at least 44px tall */
 @media (pointer: coarse) {
-  .desk-link, .parts td .link-plain, .hero-actions .link-plain, .lock-actions .link-plain, .lost .link-plain {
+  .desk-link, .parts td .link-plain, .hero-actions .link-plain, .lock-actions .link-plain, .lost .link-plain, .short-links a {
     display: inline-flex;
     align-items: center;
     min-height: 44px;
   }
+  .lost .link-plain, .short-links a { min-width: 44px; justify-content: center; }
   .panel-head .btn-text, .lock-small .btn-text, .title-block .btn-text, #finder-close, .home-tip .btn-text { --btn-h: 44px; }
   .chip-small { min-width: 44px; justify-content: center; }
 }

@@ -55,7 +55,7 @@ def run(browser, BASE, OUT, check, SITE):
     page.wait_for_timeout(300)
     where = page.evaluate("(() => { const p = document.getElementById('lost-path'); return p && !p.hidden ? document.getElementById('lost-where').textContent : ''; })()")
     check("404: says which address wasn't found", where == "/no-such-page", where)
-    small = tall_enough(page, "a")
+    small = tall_enough(page, "a", 44, 44)
     check("404 phone: every link is at least 44px tall", small["n"] >= 8 and not small["small"], json.dumps(small))
     ctx.close()
 
@@ -693,6 +693,13 @@ def run4(browser, BASE, OUT, check, SITE):
     page = ctx.new_page()
     page.goto(BASE + "#faq-links", wait_until="networkidle")
     paths = page.evaluate("[...document.querySelectorAll('#faq-links a')].map((a) => new URL(a.href).pathname)")
+    ctx.close()
+    ctx = browser.new_context(**PHONE)
+    page = ctx.new_page()
+    page.goto(BASE + "#faq-links", wait_until="networkidle")
+    page.wait_for_timeout(200)
+    r = tall_enough(page, "#faq-links a", 44, 44)
+    check("phone: the short links in Questions are easy to tap", r["n"] >= 10 and not r["small"], json.dumps(r))
     listed = [p.strip("/").split("/")[0] for p in paths]
     check("questions: the short links are listed, and each one works", len(paths) >= 10 and all(k in keys for k in listed), json.dumps([p for p, k in zip(paths, listed) if k not in keys]))
     ctx.close()
