@@ -13,31 +13,55 @@
     try { t = localStorage.getItem('sphereTheme'); } catch (e) {}
     if (t !== 'light' && t !== 'dark') t = window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
     document.documentElement.setAttribute('data-theme', t);
+    var m = document.querySelector('meta[name="theme-color"]');
+    if (m) m.setAttribute('content', t === 'light' ? '#f4f7fb' : '#0b1f33');
+  })();
+  /* Short links: cavemanfocus.si/tasks opens Tasks, /timer opens the timer, and so on. */
+  (function () {
+    var HQ = 'https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site';
+    var ROOMS = HQ + '/?room=shop&job=rooms';
+    var GO = {
+      tasks: HQ + '/?desk=tasks', task: HQ + '/?desk=tasks', todo: HQ + '/?desk=tasks',
+      notes: HQ + '/?desk=notes', note: HQ + '/?desk=notes',
+      links: HQ + '/?desk=links', link: HQ + '/?desk=links',
+      photos: HQ + '/?desk=images', photo: HQ + '/?desk=images', images: HQ + '/?desk=images', pics: HQ + '/?desk=images',
+      workbench: HQ + '/?desk=workbench', bench: HQ + '/?desk=workbench',
+      rooms: ROOMS, jobrooms: ROOMS, 'job-rooms': ROOMS,
+      hq: HQ, workspace: HQ, signin: HQ, 'sign-in': HQ, login: HQ,
+      watch: '/#watch', time: '/#watch', clock: '/#watch', stopwatch: '/#stopwatch', timer: '/#timer',
+      home: '/', 'index.htm': '/', sphere: '/'
+    };
+    var key = '';
+    try { key = decodeURIComponent(location.pathname).replace(/^\/+|\/+$/g, '').toLowerCase(); } catch (e) {}
+    var to = Object.prototype.hasOwnProperty.call(GO, key) ? GO[key] : null;
+    var t = /^timer[-\/](\d{1,4})$/.exec(key);
+    if (t) to = '/#timer-' + t[1];
+    if (to) { location.replace(to); return; }
+    document.addEventListener('DOMContentLoaded', function () {
+      var where = document.getElementById('lost-where');
+      if (!where || !key) return;
+      where.textContent = location.pathname;
+      document.getElementById('lost-path').hidden = false;
+    });
   })();
 </script>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="stylesheet" href="/site.css">
-<style>
-  .lost { min-height: 100svh; display: grid; align-content: center; gap: var(--s5); padding-block: var(--s8); }
-  .lost svg { width: 120px; height: 120px; }
-  .lost h1 { font-size: var(--fs-5); line-height: 0.88; }
-  .lost .lede { max-width: 32ch; }
-  .lost .tally a { white-space: nowrap; }
-</style>
 </head>
 <body>
 <main class="lost wrap">
   <svg viewBox="0 0 120 120" aria-hidden="true" focusable="false">
-    <circle cx="60" cy="60" r="34" fill="#143a5e" stroke="#e8eff4" stroke-width="2"/>
-    <path d="M26 60h68M60 26v68" stroke="#e8eff4" stroke-opacity="0.35" stroke-dasharray="3 4"/>
-    <ellipse cx="60" cy="60" rx="54" ry="18" fill="none" stroke="#e7c35e" stroke-width="1.6" stroke-dasharray="14 4 3 4" transform="rotate(-18 60 60)"/>
-    <circle cx="97" cy="31" r="11" fill="#0b1f33" stroke="#e7c35e" stroke-width="2" stroke-dasharray="4 3"/>
-    <text x="97" y="36" text-anchor="middle" font-family="Big Shoulders Display, Arial Narrow, sans-serif" font-weight="800" font-size="15" fill="#e8eff4">?</text>
+    <circle class="l-body" cx="60" cy="60" r="34" stroke-width="2"/>
+    <path class="l-cross" d="M26 60h68M60 26v68" stroke-dasharray="3 4"/>
+    <ellipse class="l-orbit" cx="60" cy="60" rx="54" ry="18" fill="none" stroke-width="1.6" stroke-dasharray="14 4 3 4" transform="rotate(-18 60 60)"/>
+    <circle class="l-moon" cx="97" cy="31" r="11" stroke-width="2" stroke-dasharray="4 3"/>
+    <text class="l-mark" x="97" y="36" text-anchor="middle" font-family="Big Shoulders Display, Arial Narrow, sans-serif" font-weight="800" font-size="15">?</text>
   </svg>
   <h1>Lost in space.</h1>
   <p class="lede">This page isn’t on the map. The sphere is right where you left it.</p>
+  <p class="lost-path" id="lost-path" hidden>Nothing lives at <code id="lost-where"></code>. Short links like <a class="link-plain" href="/timer">/timer</a> and <a class="link-plain" href="/photos">/photos</a> do work.</p>
   <div class="hero-actions">
     <a class="btn btn-primary btn-large" href="/">Back to SPHERE</a>
     <a class="link-plain" href="https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site">Open workspace</a>

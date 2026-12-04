@@ -19,6 +19,18 @@ class Quiet(http.server.SimpleHTTPRequestHandler):
     extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map, ".js": "text/javascript", ".webmanifest": "application/manifest+json", ".woff2": "font/woff2"}
     def log_message(self, *a):
         pass
+    def send_error(self, code, message=None, explain=None):
+        # Like GitHub Pages: a missing path gets 404.html with a 404 status.
+        page = SITE / "404.html"
+        if code != 404 or not page.exists():
+            return super().send_error(code, message, explain)
+        body = page.read_bytes()
+        self.send_response(404)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
 
 srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=str(SITE)))
 threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -334,6 +346,11 @@ with sync_playwright() as p:
     page.goto(BASE + "404.html", wait_until="networkidle")
     page.screenshot(path=str(OUT / "phone-404.png"))
     ctx.close()
+
+    # Everything added after the first Rev F build lives in tests/more_checks.py
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import more_checks
+    more_checks.run(browser, BASE, OUT, check, SITE)
     browser.close()
 
 srv.shutdown()

@@ -10,6 +10,7 @@
 <link rel="canonical" href="https://cavemanfocus.si/">
 <meta name="theme-color" content="#0b1f33">
 <meta name="color-scheme" content="dark light">
+<meta name="apple-mobile-web-app-title" content="SPHERE">
 <script>
   /* Pick night or Daylight Ops before the first paint, so the page never flashes the wrong one. */
   (function () {
@@ -17,6 +18,8 @@
     try { t = localStorage.getItem('sphereTheme'); } catch (e) {}
     if (t !== 'light' && t !== 'dark') t = window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
     document.documentElement.setAttribute('data-theme', t);
+    var m = document.querySelector('meta[name="theme-color"]');
+    if (m) m.setAttribute('content', t === 'light' ? '#f4f7fb' : '#0b1f33');
   })();
 </script>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -138,6 +141,41 @@
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h10M4 12h16M4 17h7"/></svg>
         </button>
       </div>
+      <section class="watch-panel" id="watch-panel" aria-labelledby="watch-panel-title">
+        <h2 class="sr-only" id="watch-panel-title">Watch</h2>
+        <div class="wp-part" id="wp-laps" hidden>
+          <div class="wp-head">
+            <h3 class="wp-title">Laps</h3>
+            <button type="button" class="btn btn-text" id="laps-copy" hidden>Copy laps</button>
+          </div>
+          <p class="wp-empty" id="laps-empty">Laps show up here. Press the flag while the stopwatch runs.</p>
+          <div class="laps-wrap" id="laps-wrap" role="region" aria-label="Laps" tabindex="0" hidden>
+            <table class="laps" id="laps">
+              <caption class="sr-only">Laps, newest first</caption>
+              <thead><tr><th scope="col">Lap</th><th scope="col">Lap time</th><th scope="col">Total</th></tr></thead>
+              <tbody id="laps-body"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="wp-part" id="wp-timer" hidden>
+          <form class="timer-set" id="timer-set" novalidate>
+            <label class="ts-field"><span>Minutes</span><input id="timer-min" name="min" type="number" inputmode="numeric" min="0" max="1440" step="1" autocomplete="off"></label>
+            <label class="ts-field"><span>Seconds</span><input id="timer-sec" name="sec" type="number" inputmode="numeric" min="0" max="59" step="1" autocomplete="off"></label>
+            <button class="btn btn-quiet" type="submit" id="timer-start">Start timer</button>
+          </form>
+          <div class="timer-run" id="timer-run" hidden>
+            <button type="button" class="btn btn-quiet" id="timer-plus">Add 1 minute</button>
+          </div>
+        </div>
+        <div class="wp-settings" role="group" aria-label="Watch settings">
+          <button type="button" class="btn btn-text toggle" id="watch-sound" aria-pressed="true">Sound</button>
+          <button type="button" class="btn btn-text toggle" id="watch-24h" aria-pressed="false">24-hour clock</button>
+        </div>
+      </section>
+      <aside class="home-tip" id="home-tip" aria-label="Tip" hidden>
+        <p>Wear it as a watch: tap <strong>Share</strong>, then <strong>Add to Home Screen</strong>. SPHERE then opens full screen.</p>
+        <button type="button" class="btn btn-text" id="home-tip-close">Got it</button>
+      </aside>
       <div class="lock-card" id="lock-card"></div>
       <figcaption id="dial-caption" class="dial-hint">
         <span class="hint-pointer">Drag to turn the sphere. Click a numbered marker to pick a desk, double-click to open it.</span>
@@ -357,7 +395,7 @@
   <table class="rev-table">
     <thead><tr><th scope="col">Rev</th><th scope="col">What changed</th><th scope="col">Date</th></tr></thead>
     <tbody>
-      <tr><th scope="row">F</th><td>The dial is now a working watch: an analog face behind the sphere with moving hands, a digital display with the time and date, a stopwatch with laps and a countdown timer that sounds when it ends. Phones open on the whole watch face.</td><td>3 Dec 2026</td></tr>
+      <tr><th scope="row">F</th><td>The dial is now a working watch: an analog face behind the sphere with moving hands, a digital display with the time and date, a stopwatch with laps and a countdown timer that sounds when it ends. Phones open on the whole watch face. Then: a lap list you can copy, type any timer length or add a minute, a sound switch and a 24-hour clock, watch keys W, S, L and X, short links like cavemanfocus.si/timer and /photos, and bigger tap targets on phones.</td><td>3 Dec 2026</td></tr>
       <tr><th scope="row">E</th><td>Daylight Ops, a light theme drawn like a whiteprint. Also new: a home desk that SPHERE opens on, when you last opened each desk, Copy link, a keyboard shortcut sheet, Let the sphere decide, today’s spin count, and an automatic check on every change.</td><td>3 Dec 2026</td></tr>
       <tr><th scope="row">D</th><td>Rebuilt the front door: a clearer first screen with one main button, a sphere you can read like a dial, a parts list of desks, named spin speeds, a phone layout with the button in reach, plain-English answers, fonts served from this site, icons, link previews, and a page for wrong turns.</td><td>3 Dec 2026</td></tr>
       <tr><th scope="row">C</th><td>The orbital workspace: six beacons, the Spin Drive and Quick Jump.</td><td>3 Dec 2026</td></tr>
@@ -379,6 +417,10 @@
       <tr><th scope="row"><kbd>R</kbd></th><td>Recenter the sphere</td></tr>
       <tr><th scope="row"><kbd>T</kbd></th><td>Turn Daylight Ops on or off</td></tr>
       <tr><th scope="row"><kbd>Esc</kbd></th><td>Close a window, or let go of the picked desk</td></tr>
+      <tr><th scope="row"><kbd>W</kbd></th><td>Switch the watch: time, stopwatch, timer</td></tr>
+      <tr><th scope="row"><kbd>S</kbd></th><td>Start or stop the stopwatch or timer</td></tr>
+      <tr><th scope="row"><kbd>L</kbd></th><td>Record a lap</td></tr>
+      <tr><th scope="row"><kbd>X</kbd></th><td>Reset the stopwatch or timer</td></tr>
       <tr><th scope="row"><kbd>?</kbd></th><td>Show this sheet</td></tr>
     </tbody>
   </table>
