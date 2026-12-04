@@ -231,22 +231,49 @@ with sync_playwright() as p:
         page.screenshot(path=str(OUT / f"{name}-full.png"), full_page=True)
         ctx.close()
 
-    # Rev F: the watch in the dial square
-    for name, opts in (("phone", dict(viewport={"width": 390, "height": 844}, device_scale_factor=3, has_touch=True, is_mobile=True)), ("tiny", dict(viewport={"width": 320, "height": 640}, device_scale_factor=2, has_touch=True, is_mobile=True))):
+    # The complete face fits before scrolling, including short viewports and safe areas.
+    watch_views = (
+        ("phone", 390, 844, {}),
+        ("tiny", 320, 568, {}),
+        ("short-portrait", 390, 420, {"top": 36, "bottom": 22}),
+        ("short-landscape", 740, 330, {"left": 47, "right": 26, "bottom": 18}),
+    )
+    for name, width, height, insets in watch_views:
+        opts = dict(viewport={"width": width, "height": height}, device_scale_factor=3, has_touch=True, is_mobile=True)
         ctx = browser.new_context(**opts, color_scheme="dark", locale="en-US", timezone_id="America/Detroit")
         page = ctx.new_page()
         errs = []
         page.on("pageerror", lambda e, errs=errs: errs.append(str(e)))
         page.goto(BASE, wait_until="networkidle")
-        page.wait_for_timeout(1200)
-        box = page.evaluate("(() => { const r = document.querySelector('.dial-stage').getBoundingClientRect(); return {top: r.top, bottom: r.bottom, left: r.left, right: r.right, vh: innerHeight, vw: innerWidth}; })()")
+        page.evaluate("(insets) => { for (const [edge, value] of Object.entries(insets)) document.documentElement.style.setProperty('--safe-' + edge, value + 'px'); }", insets)
+        page.evaluate("document.fonts.ready.then(() => true)")
+        box = page.evaluate("(() => { const r = document.querySelector('.dial-stage').getBoundingClientRect(); return {top: r.top, bottom: r.bottom, left: r.left, right: r.right, width: r.width, height: r.height, vh: visualViewport.height, vw: visualViewport.width}; })()")
         check(f"watch {name}: the whole watch face is on the first screen", box["top"] >= 0 and box["bottom"] <= box["vh"] and box["left"] >= 0 and box["right"] <= box["vw"], json.dumps(box))
+        fits_safe_area = (box["top"] >= insets.get("top", 0) and box["bottom"] <= box["vh"] - insets.get("bottom", 0)
+                          and box["left"] >= insets.get("left", 0) and box["right"] <= box["vw"] - insets.get("right", 0))
+        check(f"watch {name}: the square clears the safe area", fits_safe_area and abs(box["width"] - box["height"]) < 1, json.dumps(box))
+        page.locator("#watch-mode").click()
+        page.locator("#watch-mode").click()
+        check(f"watch {name}: all timer pushers are available", page.locator(".pusher:visible").count() == 4)
         inside = page.evaluate("""(() => { const s = document.querySelector('.dial-stage').getBoundingClientRect();
             return [...document.querySelectorAll('.pusher:not([hidden])')].every((b) => { const r = b.getBoundingClientRect();
               const cx = s.left + s.width / 2, cy = s.top + s.height / 2, R = s.width / 2;
               const far = [[r.right, r.bottom], [r.left, r.bottom], [r.right, r.top], [r.left, r.top]].map(([x, y]) => Math.hypot(x - cx, y - cy));
               return r.left >= s.left - 1 && r.right <= s.right + 1 && r.top >= s.top - 1 && r.bottom <= s.bottom + 1 && Math.min(...far) > R * 0.86; }); })()""")
         check(f"watch {name}: corner buttons sit in the corners, clear of the hour markers", inside)
+        if name == "short-portrait":
+            touch = ctx.new_cdp_session(page)
+            x, y = round(box["left"] + box["width"] / 2), round(box["bottom"] - 36)
+            touch.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y}]})
+            for distance in range(20, 181, 20):
+                touch.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": x, "y": y - distance}]})
+            touch.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+            page.wait_for_timeout(250)
+            check("a vertical phone swipe starting on the dial scrolls the page", page.evaluate("scrollY") > 0)
+            check("a vertical phone swipe clears the globe drag state", not page.locator("#globe").evaluate("el => el.classList.contains('dragging')"))
+            page.locator("#desks-title").scroll_into_view_if_needed()
+            title = page.locator("#desks-title").bounding_box()
+            check("the desks remain reachable by scrolling below the watch", title is not None and 0 <= title["y"] < height)
         check(f"watch {name}: no page errors", not errs, "; ".join(errs[:3]))
         ctx.close()
 

@@ -22,7 +22,7 @@ const LOCAL = 'sphereSpin';
 const CALM_KEY = 'sphereCalmMode';
 const THEME_KEY = 'sphereTheme';
 const PREFS_KEY = 'sphereFrontDoor';
-const REVISION = 'F';
+const REVISION = 'G';
 const TAU = Math.PI * 2;
 const DEG = Math.PI / 180;
 
@@ -1635,20 +1635,21 @@ function drawTimerRing(cx, cy, fr) {
   ctx.restore();
 }
 
-// Text with fixed-width digits, so the display doesn't shimmy as numbers change.
-function drawFixedText(text, x, y, size, color, align = 'center') {
+function lcdAdvance(ch, size) {
+  return /[0-9]/.test(ch) ? size * 0.5 : ch === ':' || ch === '.' ? size * 0.24 : ctx.measureText(ch).width;
+}
+
+// Fixed-width digits keep the display steady as the numbers change.
+function drawFixedText(text, left, y, size, color) {
   ctx.fillStyle = color;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  const adv = (ch) => (/[0-9]/.test(ch) ? size * 0.5 : ch === ':' || ch === '.' ? size * 0.24 : ctx.measureText(ch).width);
-  const total = [...text].reduce((w, ch) => w + adv(ch), 0);
-  let px = align === 'center' ? x - total / 2 : align === 'right' ? x - total : x;
+  let px = left;
   for (const ch of text) {
-    const w = adv(ch);
+    const w = lcdAdvance(ch, size);
     ctx.fillText(ch, px + w / 2, y);
     px += w;
   }
-  return total;
 }
 
 // The digital display sits between twelve o'clock and the sphere.
@@ -1666,37 +1667,45 @@ function drawLcd(now, cx, cy) {
   if (ctx.roundRect) ctx.roundRect(x, y, w, h, r); else ctx.rect(x, y, w, h);
   ctx.fill();
   ctx.stroke();
-  const mainSize = clamp(Math.round(S * 0.066), 18, 46);
-  const subSize = clamp(Math.round(S * 0.032), 11, 20);
+  const mainSize = clamp(Math.round(S * 0.066), 12, 46);
+  const subSize = clamp(Math.round(S * 0.032), 9, 20);
   const mainY = y + h * 0.4, subY = y + h * 0.79;
   const mainInk = flash ? PAL.accent : (theme === 'light' ? '#12355b' : '#e8eff4');
-  ctx.font = `700 ${mainSize}px "Big Shoulders Display", "Arial Narrow", sans-serif`;
-  if (lines.period) {
-    const periodSize = Math.round(mainSize * 0.5);
-    const mainW = [...lines.main].reduce((a, ch) => a + (/[0-9]/.test(ch) ? mainSize * 0.5 : ch === ':' ? mainSize * 0.24 : ctx.measureText(ch).width), 0);
-    ctx.font = `700 ${periodSize}px "Atkinson Hyperlegible", system-ui, sans-serif`;
-    const pw = ctx.measureText(lines.period).width;
-    const gap = mainSize * 0.18;
-    const left = cx - (mainW + gap + pw) / 2;
-    ctx.font = `700 ${mainSize}px "Big Shoulders Display", "Arial Narrow", sans-serif`;
-    drawFixedText(lines.main, left, mainY, mainSize, mainInk, 'left');
-    ctx.font = `700 ${periodSize}px "Atkinson Hyperlegible", system-ui, sans-serif`;
-    ctx.fillStyle = ink(0.75);
-    ctx.textAlign = 'left';
-    ctx.fillText(lines.period, left + mainW + gap, mainY + mainSize * 0.12);
-  } else if (/[0-9]/.test(lines.main)) {
-    drawFixedText(lines.main, cx, mainY, mainSize, mainInk);
+  const available = w - r * 2;
+  const mainFont = `700 ${mainSize}px "Big Shoulders Display", "Arial Narrow", sans-serif`;
+  const periodFont = `700 ${Math.round(mainSize * 0.5)}px "Atkinson Hyperlegible", system-ui, sans-serif`;
+  const numeric = /[0-9]/.test(lines.main);
+  ctx.font = mainFont;
+  const mainW = numeric ? [...lines.main].reduce((sum, ch) => sum + lcdAdvance(ch, mainSize), 0)
+    : ctx.measureText(lines.main).width;
+  ctx.font = periodFont;
+  const gap = lines.period ? mainSize * 0.18 : 0;
+  const total = mainW + gap + ctx.measureText(lines.period).width;
+  const left = -total / 2;
+  ctx.save();
+  ctx.translate(cx, 0);
+  ctx.scale(total > available ? available / total : 1, 1);
+  ctx.font = mainFont;
+  if (numeric) {
+    drawFixedText(lines.main, left, mainY, mainSize, mainInk);
   } else {
     ctx.fillStyle = mainInk;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(lines.main, cx, mainY);
+    ctx.fillText(lines.main, left + mainW / 2, mainY);
   }
+  if (lines.period) {
+    ctx.font = periodFont;
+    ctx.fillStyle = ink(0.75);
+    ctx.textAlign = 'left';
+    ctx.fillText(lines.period, left + mainW + gap, mainY + mainSize * 0.12);
+  }
+  ctx.restore();
   ctx.font = `700 ${subSize}px "Atkinson Hyperlegible", system-ui, sans-serif`;
   ctx.fillStyle = ink(0.72);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(lines.sub, cx, subY);
+  ctx.fillText(lines.sub, cx, subY, available);
   // A straw dot in the corner while something runs in the background
   if ((watch.sw.running && watch.mode !== 'stopwatch') || ((watch.tm.running || extrasRunning()) && watch.mode !== 'timer')) {
     ctx.fillStyle = PAL.accent;
@@ -2182,10 +2191,15 @@ canvas.addEventListener('pointermove', (e) => {
     return;
   }
   const dx = e.clientX - drag.x0, dy = e.clientY - drag.y0;
-  if (!drag.moved && Math.hypot(dx, dy) > 5) {
+  if (!drag.moved) {
+    if (Math.hypot(dx, dy) <= 5) return;
     drag.moved = true;
+    // A vertical swipe over the face belongs to the page scroll.
+    drag.scrolling = e.pointerType === 'touch' && Math.abs(dy) >= Math.abs(dx);
+    if (drag.scrolling) return;
     canvas.classList.add('dragging');
   }
+  if (drag.scrolling) return;
   const k = 0.0062;
   yaw = drag.yaw0 - dx * k;
   pitch = clamp(drag.pitch0 + dy * k, -1.1, 1.25);
@@ -2205,7 +2219,7 @@ function endPointer(e) {
   if (!drag || drag.id !== e.pointerId) return;
   const wasTap = !drag.moved;
   // Released after holding still: no fling
-  if (e.timeStamp - drag.lt > 80) { velYaw = 0; velPitch = 0; }
+  if (e.type !== 'pointerup' || e.timeStamp - drag.lt > 80) { velYaw = 0; velPitch = 0; }
   drag = null;
   canvas.classList.remove('dragging');
   if (wasTap && e.type === 'pointerup') {
@@ -2219,6 +2233,7 @@ function endPointer(e) {
 }
 canvas.addEventListener('pointerup', endPointer);
 canvas.addEventListener('pointercancel', endPointer);
+canvas.addEventListener('lostpointercapture', endPointer);
 canvas.addEventListener('pointerleave', (e) => {
   if (e.pointerType === 'mouse' && hoverId && !drag) { hoverId = null; canvas.classList.remove('pointing'); wake(); }
 });
