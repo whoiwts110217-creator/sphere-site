@@ -52,6 +52,12 @@ def run(browser, BASE, OUT, check, SITE):
     st = state(page)
     check("short links: /stopwatch and /timer/10 open the watch that way", sw_mode == "stopwatch" and st["mode"] == "timer" and st["timer"]["set"] == 600000, f"{sw_mode} / {st['mode']} {st['timer']['set']}")
     check("watch links are one-shot: the address loses the #, so a reload keeps your choice", page.url == BASE, page.url)
+    # Recover the legacy hosting URL without changing the stored timer duration.
+    page.goto(BASE + "cgi-sys/defaultwebpage.cgi")
+    page.wait_for_url(BASE, timeout=5000)
+    page.wait_for_function("window.sphereSite && window.sphereSite.watchState().mode === 'time'", timeout=5000)
+    recovered = state(page)
+    check("legacy hosting URL recovers to the watch and keeps the timer preset", page.url == BASE and recovered["mode"] == "time" and recovered["timer"]["set"] == 600000, page.url)
     page.goto(BASE + "no-such-page")
     page.wait_for_timeout(300)
     where = page.evaluate("(() => { const p = document.getElementById('lost-path'); return p && !p.hidden ? document.getElementById('lost-where').textContent : ''; })()")
@@ -866,6 +872,23 @@ def run5(browser, BASE, OUT, check, SITE):
     page.wait_for_timeout(150)
     first = page.inner_text("#cmd-list li:first-child")
     check("finder: every word counts, in any order ('photos open' finds Open Photos)", first.startswith("Open Photos"), first)
+    page.locator("#cmd-input").fill("phots")
+    check("finder: a small spelling error still finds Photos", page.inner_text("#cmd-list li:first-child").startswith("Open Photos"))
+    page.locator("#cmd-input").fill("taks")
+    check("finder: a missing letter or transposition still finds Tasks", page.inner_text("#cmd-list li:first-child").startswith("Open Tasks"))
+    page.locator("#cmd-input").fill("notes")
+    check("finder: an exact desk name is ranked first", page.inner_text("#cmd-list li:first-child").startswith("Open Notes"))
+    page.keyboard.press("Escape")
+    ctx.close()
+
+    ctx = browser.new_context(**PHONE, color_scheme="dark")
+    page = ctx.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.goto(BASE + "#%E0%A4%A", wait_until="networkidle")
+    page.wait_for_function("window.sphereSite && window.sphereSite.watchState().mode === 'time'")
+    page.locator("#find-open").click()
+    check("malformed bookmark: startup and finder remain usable", page.locator("#finder").is_visible() and not errors, str(errors))
     ctx.close()
 
 

@@ -22,7 +22,7 @@ const LOCAL = 'sphereSpin';
 const CALM_KEY = 'sphereCalmMode';
 const THEME_KEY = 'sphereTheme';
 const PREFS_KEY = 'sphereFrontDoor';
-const REVISION = 'I';
+const REVISION = 'J';
 const TAU = Math.PI * 2;
 const DEG = Math.PI / 180;
 
@@ -2608,12 +2608,33 @@ function parseDuration(q) {
   return 0;
 }
 
+// A single omitted, added, replaced or swapped letter is enough to recover a desk name.
+function oneDeskTypo(a, b) {
+  if (a.length < 4 || Math.abs(a.length - b.length) > 1) return false;
+  if (a === b) return true;
+  if (a.length === b.length) {
+    const diff = [...a].map((c, i) => c === b[i] ? -1 : i).filter((i) => i >= 0);
+    return diff.length === 1 || (diff.length === 2 && diff[1] === diff[0] + 1 && a[diff[0]] === b[diff[1]] && a[diff[1]] === b[diff[0]]);
+  }
+  const [shorter, longer] = a.length < b.length ? [a, b] : [b, a];
+  for (let i = 0; i < longer.length; i++) if (longer.slice(0, i) + longer.slice(i + 1) === shorter) return true;
+  return false;
+}
+function deskQueryName(c) {
+  const d = DESKS.find((d) => c.id === `open-${d.id}`);
+  return d ? [d.name.toLowerCase(), d.id] : [];
+}
 function renderMatches() {
   const q = cmdInput.value.trim().toLowerCase();
   const all = commands();
   // Every word has to appear somewhere, in any order: "photos open" finds Open Photos.
   const words = q.split(/\s+/).filter(Boolean);
   matches = q ? all.filter((c) => { const hay = `${c.title} ${c.keys}`.toLowerCase(); return words.every((w) => hay.includes(w)); }) : all;
+  if (q) {
+    const exact = (c) => deskQueryName(c).includes(q) ? 1 : 0;
+    matches.sort((a, b) => exact(b) - exact(a));
+    if (!matches.length && words.length === 1) matches = all.filter((c) => deskQueryName(c).some((name) => !name.includes(' ') && oneDeskTypo(q, name)));
+  }
   const typed = q ? parseDuration(q) : 0;
   if (typed >= 1000 && typed <= TIMER_MAX) {
     matches = [{ id: 'timer-typed', title: `Start a ${countdown(typed)} timer`, hint: 'Watch', keys: q, run: () => startTimerFor(typed, { remember: true }) }, ...matches.filter((c) => c.id !== 'watch-timer')];
@@ -2750,7 +2771,9 @@ window.addEventListener('keydown', (e) => {
 
 // ------------------------------------------------------------------ hash links: #tasks picks a desk, #faq-... opens an answer
 function applyHash() {
-  const raw = decodeURIComponent(location.hash.slice(1)).toLowerCase();
+  let raw;
+  try { raw = decodeURIComponent(location.hash.slice(1)).toLowerCase(); }
+  catch (e) { return false; }  // A malformed bookmark must not interrupt page startup.
   if (!raw) return false;
   // Watch links are one-shot: the hash is cleared, so a reload keeps whatever mode you picked after.
   const oneShot = () => { try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* ok */ } };
