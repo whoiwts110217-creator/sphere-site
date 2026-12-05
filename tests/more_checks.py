@@ -52,6 +52,12 @@ def run(browser, BASE, OUT, check, SITE):
     st = state(page)
     check("short links: /stopwatch and /timer/10 open the watch that way", sw_mode == "stopwatch" and st["mode"] == "timer" and st["timer"]["set"] == 600000, f"{sw_mode} / {st['mode']} {st['timer']['set']}")
     check("watch links are one-shot: the address loses the #, so a reload keeps your choice", page.url == BASE, page.url)
+    # Recover the legacy hosting URL without changing the stored timer duration.
+    page.goto(BASE + "cgi-sys/defaultwebpage.cgi")
+    page.wait_for_url(BASE, timeout=5000)
+    page.wait_for_function("window.sphereSite && window.sphereSite.watchState().mode === 'time'", timeout=5000)
+    recovered = state(page)
+    check("legacy hosting URL recovers to the watch and keeps the timer preset", page.url == BASE and recovered["mode"] == "time" and recovered["timer"]["set"] == 600000, page.url)
     page.goto(BASE + "no-such-page")
     page.wait_for_timeout(300)
     where = page.evaluate("(() => { const p = document.getElementById('lost-path'); return p && !p.hidden ? document.getElementById('lost-where').textContent : ''; })()")
