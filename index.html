@@ -51,9 +51,9 @@
 </script>
 <link rel="preload" href="fonts/big-shoulders-display.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/atkinson-hyperlegible-400.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="modulepreload" href="site.js?v=b301a1aafa">
+<link rel="modulepreload" href="site.js?v=e46c809562">
 <link rel="modulepreload" href="spin.js?v=115da1498d">
-<link rel="stylesheet" href="site.css?v=fea9f19199">
+<link rel="stylesheet" href="site.css?v=6635f24c1c">
 </head>
 <body>
 <!--
@@ -81,22 +81,6 @@
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="13.5" r="7"/><path d="M12 13.5V10M10 3h4M12 3v3.5"/></svg>
         <span id="mast-watch-text"></span>
       </button>
-      <button type="button" class="btn btn-quiet btn-icon-text" id="find-open" aria-label="Find a desk" aria-haspopup="dialog" aria-controls="finder">
-        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
-        <span class="btn-label">Find a desk</span>
-        <kbd class="key-hint" aria-hidden="true">/</kbd>
-      </button>
-      <button type="button" class="btn btn-quiet btn-icon-text" id="calm-toggle" aria-label="Calm mode" aria-pressed="false" aria-describedby="calm-desc">
-        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 9.5c2.5-2.6 5.5-2.6 8 0s5.5 2.6 8 0M3 15c2.5-2.6 5.5-2.6 8 0s5.5 2.6 8 0"/></svg>
-        <span class="btn-label">Calm mode</span>
-      </button>
-      <span id="calm-desc" class="sr-only">Calm mode means fewer effects, same controls.</span>
-      <button type="button" class="btn btn-quiet btn-icon-text" id="theme-toggle" aria-label="Daylight Ops" aria-pressed="false" aria-describedby="theme-desc">
-        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg>
-        <span class="btn-label">Daylight Ops</span>
-      </button>
-      <span id="theme-desc" class="sr-only">Daylight Ops is a light theme, drawn like a whiteprint.</span>
-      <a class="btn btn-primary masthead-cta" id="hq-open-top" href="https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site">Open workspace</a>
     </nav>
   </div>
   <div class="spider-egg" id="spider-egg" aria-hidden="true">
@@ -106,17 +90,7 @@
 
 <main id="main">
   <section class="hero wrap" aria-labelledby="hero-title">
-    <div class="hero-copy">
-      <h1 id="hero-title">Your work in orbit.</h1>
-      <p class="lede"><span id="greeting">Hello.</span> SPHERE is the front door to Caveman Focus, a private workspace for running a shop. Turn the sphere, pick a desk, and sign in to get to work.</p>
-      <div class="hero-actions">
-        <a class="btn btn-primary btn-large" id="hq-open-hero" href="https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site">Open workspace</a>
-        <a class="link-plain" id="straight-to-tasks" href="https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site/?desk=tasks">Go straight to Tasks</a>
-      </div>
-      <p class="tally">Six desks, one private HQ, and <a href="#faq-private" class="link-plain" id="no-secrets-link">no secrets on this page</a>.</p>
-      <p class="signin-note">Desks open in Cloud HQ, which asks for your ChatGPT sign-in.</p>
-    </div>
-
+    <h1 id="hero-title" class="sr-only">SPHERE — Your work in orbit.</h1>
     <figure class="dial" id="dial">
       <div class="dial-stage">
         <canvas id="globe" tabindex="0" role="application" aria-roledescription="interactive sphere"
@@ -133,20 +107,79 @@
         </div>
         <p id="watch-readout" class="sr-only"></p>
       </div>
-      <div class="dial-tools" role="group" aria-label="Sphere view">
-        <button type="button" class="tool" id="cam-zoom-in" aria-label="Zoom in" data-tip="Zoom in">
-          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"/></svg>
-        </button>
-        <button type="button" class="tool" id="cam-zoom-out" aria-label="Zoom out" data-tip="Zoom out">
-          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h14"/></svg>
-        </button>
-        <button type="button" class="tool" id="cam-reset" aria-label="Recenter the sphere" data-tip="Recenter (R)">
-          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="7"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>
-        </button>
-        <button type="button" class="tool" id="cam-labels" aria-pressed="true" aria-label="Desk names on the sphere" data-tip="Desk names">
-          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h10M4 12h16M4 17h7"/></svg>
-        </button>
+      <figcaption id="dial-caption" class="sr-only">
+        <span class="hint-pointer">Drag to turn the sphere. Click a numbered marker to pick a desk, double-click to open it.</span>
+        <span class="hint-touch">Swipe sideways to turn the sphere. Tap a numbered marker to pick a desk.</span>
+        <span class="hint-keys">Keys <kbd>1</kbd>–<kbd>6</kbd> pick a desk.</span>
+        <span class="hint-watch">The corner buttons run the stopwatch and timer.</span>
+      </figcaption>
+      <p id="globe-sr" class="sr-only" aria-live="polite"></p>
+    </figure>
+      <p class="net-note" id="net-note" role="status" hidden>You’re offline. The watch keeps working; desks open once you’re back online.</p>
+  </section>
+  <div class="sphere-tabs wrap" aria-label="Sphere controls">
+    <details class="sphere-tab" id="tab-desks">
+      <summary>Desks &amp; workspace</summary>
+      <div class="tab-body">
+<div class="tab-actions">      <button type="button" class="btn btn-quiet btn-icon-text" id="find-open" aria-label="Find a desk" aria-haspopup="dialog" aria-controls="finder">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
+        <span class="btn-label">Find a desk</span>
+        <kbd class="key-hint" aria-hidden="true">/</kbd>
+      </button>
+      <a class="btn btn-primary " id="hq-open-top" href="https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site">Open workspace</a>
+</div>
+      <div class="lock-card" id="lock-card"></div>
+  <section class="desks wrap" id="desks" aria-labelledby="desks-title" tabindex="-1">
+    <div class="section-head">
+      <h2 id="desks-title">Desks</h2>
+      <p>Each numbered marker on the sphere is one of these. They all open inside Cloud HQ.</p>
+    </div>
+    <table class="parts">
+      <caption class="sr-only">Desks, their keys, and what each one is for</caption>
+      <thead>
+        <tr><th scope="col" class="col-key">Key</th><th scope="col">Desk</th><th scope="col">Use it to</th></tr>
+      </thead>
+      <tbody>
+        <tr data-desk="tasks" style="--tc:var(--t1)">
+          <td class="col-key"><span class="balloon" aria-hidden="true">1</span><span class="sr-only">Key 1</span></td>
+          <th scope="row"><a class="desk-link" href="https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site/?desk=tasks">Tasks</a><span class="home-tag" hidden>Home</span><span class="opened" data-opened="tasks" hidden></span></th>
+          <td>Keep today’s priorities and open jobs in one queue.</td>
+        </tr>
+        <tr data-desk="notes" style="--tc:var(--t2)">
+          <td class="col-key"><span class="balloon" aria-hidden="true">2</span><span class="sr-only">Key 2</span></td>
+          <th scope="row"><a class="desk-link" href="https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site/?desk=notes">Notes</a><span class="home-tag" hidden>Home</span><span class="opened" data-opened="notes" hidden></span></th>
+          <td>Write memos and keep running notes on each job.</td>
+        </tr>
+        <tr data-desk="links" style="--tc:var(--t3)">
+          <td class="col-key"><span class="balloon" aria-hidden="true">3</span><span class="sr-only">Key 3</span></td>
+          <th scope="row"><a class="desk-link" href="https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site/?desk=links">Links</a><span class="home-tag" hidden>Home</span><span class="opened" data-opened="links" hidden></span></th>
+          <td>Save the references and sites you keep going back to.</td>
+        </tr>
+        <tr data-desk="images" style="--tc:var(--t4)">
+          <td class="col-key"><span class="balloon" aria-hidden="true">4</span><span class="sr-only">Key 4</span></td>
+          <th scope="row"><a class="desk-link" href="https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site/?desk=images">Photos</a><span class="home-tag" hidden>Home</span><span class="opened" data-opened="images" hidden></span></th>
+          <td>Move ordinary shop photos from your phone to your computer.</td>
+        </tr>
+        <tr data-desk="workbench" style="--tc:var(--t5)">
+          <td class="col-key"><span class="balloon" aria-hidden="true">5</span><span class="sr-only">Key 5</span></td>
+          <th scope="row"><a class="desk-link" href="https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site/?desk=workbench">Workbench</a><span class="home-tag" hidden>Home</span><span class="opened" data-opened="workbench" hidden></span></th>
+          <td>Run Job Rooms with Mara, Jules and Ren, and step into the RedHawk annex. <a class="link-plain" href="https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site/?room=shop&amp;job=rooms">Open Job Rooms</a></td>
+        </tr>
+        <tr data-desk="hq" style="--tc:var(--t6)">
+          <td class="col-key"><span class="balloon" aria-hidden="true">6</span><span class="sr-only">Key 6</span></td>
+          <th scope="row"><a class="desk-link" href="https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site">Full workspace</a><span class="home-tag" hidden>Home</span><span class="opened" data-opened="hq" hidden></span></th>
+          <td>See every desk in one place, plus Dust, where nothing gets lost.</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+
       </div>
+    </details>
+    <details class="sphere-tab" id="tab-watch">
+      <summary>Watch &amp; timers</summary>
+      <div class="tab-body">
       <section class="watch-panel" id="watch-panel" aria-labelledby="watch-panel-title">
         <h2 class="sr-only" id="watch-panel-title">Watch</h2>
         <div class="wp-part" id="wp-laps" hidden>
@@ -225,86 +258,37 @@
           <button type="button" class="btn btn-text toggle" id="watch-awake" aria-pressed="false" hidden>Keep screen on</button>
         </div>
       </section>
-      <p class="net-note" id="net-note" role="status" hidden>You’re offline. The watch keeps working; desks open once you’re back online.</p>
-      <aside class="home-tip" id="home-tip" aria-label="Tip" hidden>
-        <p>Wear it as a watch: tap <strong>Share</strong>, then <strong>Add to Home Screen</strong>. SPHERE then opens full screen.</p>
-        <button type="button" class="btn btn-text" id="home-tip-close">Got it</button>
-      </aside>
-      <div class="lock-card" id="lock-card"></div>
-      <figcaption id="dial-caption" class="dial-hint">
-        <span class="hint-pointer">Drag to turn the sphere. Click a numbered marker to pick a desk, double-click to open it.</span>
-        <span class="hint-touch">Swipe sideways to turn the sphere. Tap a numbered marker to pick a desk.</span>
-        <span class="hint-keys">Keys <kbd>1</kbd>–<kbd>6</kbd> pick a desk.</span>
-        <span class="hint-watch">The corner buttons run the stopwatch and timer.</span>
-      </figcaption>
-      <p id="globe-sr" class="sr-only" aria-live="polite"></p>
-    </figure>
-  </section>
 
-  <section class="steps wrap" aria-labelledby="steps-title">
-    <h2 id="steps-title">How it works</h2>
-    <ol class="step-list">
-      <li>
-        <h3>Turn the sphere</h3>
-        <p>Drag it, nudge it with the arrow keys, or leave it to drift.</p>
-      </li>
-      <li>
-        <h3>Pick a desk</h3>
-        <p>Click a numbered marker or press its number. The parts list below uses the same numbers.</p>
-      </li>
-      <li>
-        <h3>Sign in and work</h3>
-        <p>The desk opens in Cloud HQ, which checks your sign-in first. Nothing private ever sits on this page.</p>
-      </li>
-    </ol>
-  </section>
-
-  <section class="desks wrap" id="desks" aria-labelledby="desks-title" tabindex="-1">
-    <div class="section-head">
-      <h2 id="desks-title">Desks</h2>
-      <p>Each numbered marker on the sphere is one of these. They all open inside Cloud HQ.</p>
-    </div>
-    <table class="parts">
-      <caption class="sr-only">Desks, their keys, and what each one is for</caption>
-      <thead>
-        <tr><th scope="col" class="col-key">Key</th><th scope="col">Desk</th><th scope="col">Use it to</th></tr>
-      </thead>
-      <tbody>
-        <tr data-desk="tasks" style="--tc:var(--t1)">
-          <td class="col-key"><span class="balloon" aria-hidden="true">1</span><span class="sr-only">Key 1</span></td>
-          <th scope="row"><a class="desk-link" href="https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site/?desk=tasks">Tasks</a><span class="home-tag" hidden>Home</span><span class="opened" data-opened="tasks" hidden></span></th>
-          <td>Keep today’s priorities and open jobs in one queue.</td>
-        </tr>
-        <tr data-desk="notes" style="--tc:var(--t2)">
-          <td class="col-key"><span class="balloon" aria-hidden="true">2</span><span class="sr-only">Key 2</span></td>
-          <th scope="row"><a class="desk-link" href="https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site/?desk=notes">Notes</a><span class="home-tag" hidden>Home</span><span class="opened" data-opened="notes" hidden></span></th>
-          <td>Write memos and keep running notes on each job.</td>
-        </tr>
-        <tr data-desk="links" style="--tc:var(--t3)">
-          <td class="col-key"><span class="balloon" aria-hidden="true">3</span><span class="sr-only">Key 3</span></td>
-          <th scope="row"><a class="desk-link" href="https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site/?desk=links">Links</a><span class="home-tag" hidden>Home</span><span class="opened" data-opened="links" hidden></span></th>
-          <td>Save the references and sites you keep going back to.</td>
-        </tr>
-        <tr data-desk="images" style="--tc:var(--t4)">
-          <td class="col-key"><span class="balloon" aria-hidden="true">4</span><span class="sr-only">Key 4</span></td>
-          <th scope="row"><a class="desk-link" href="https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site/?desk=images">Photos</a><span class="home-tag" hidden>Home</span><span class="opened" data-opened="images" hidden></span></th>
-          <td>Move ordinary shop photos from your phone to your computer.</td>
-        </tr>
-        <tr data-desk="workbench" style="--tc:var(--t5)">
-          <td class="col-key"><span class="balloon" aria-hidden="true">5</span><span class="sr-only">Key 5</span></td>
-          <th scope="row"><a class="desk-link" href="https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site/?desk=workbench">Workbench</a><span class="home-tag" hidden>Home</span><span class="opened" data-opened="workbench" hidden></span></th>
-          <td>Run Job Rooms with Mara, Jules and Ren, and step into the RedHawk annex. <a class="link-plain" href="https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site/?room=shop&amp;job=rooms">Open Job Rooms</a></td>
-        </tr>
-        <tr data-desk="hq" style="--tc:var(--t6)">
-          <td class="col-key"><span class="balloon" aria-hidden="true">6</span><span class="sr-only">Key 6</span></td>
-          <th scope="row"><a class="desk-link" href="https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site">Full workspace</a><span class="home-tag" hidden>Home</span><span class="opened" data-opened="hq" hidden></span></th>
-          <td>See every desk in one place, plus Dust, where nothing gets lost.</td>
-        </tr>
-      </tbody>
-    </table>
-  </section>
-
-  <section class="instruments wrap" aria-label="Spin drive and Spider link">
+      </div>
+    </details>
+    <details class="sphere-tab" id="tab-settings">
+      <summary>Settings &amp; spin drive</summary>
+      <div class="tab-body">
+<div class="tab-actions">      <button type="button" class="btn btn-quiet btn-icon-text" id="calm-toggle" aria-label="Calm mode" aria-pressed="false" aria-describedby="calm-desc">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 9.5c2.5-2.6 5.5-2.6 8 0s5.5 2.6 8 0M3 15c2.5-2.6 5.5-2.6 8 0s5.5 2.6 8 0"/></svg>
+        <span class="btn-label">Calm mode</span>
+      </button>
+      <span id="calm-desc" class="sr-only">Calm mode means fewer effects, same controls.</span>
+      <button type="button" class="btn btn-quiet btn-icon-text" id="theme-toggle" aria-label="Daylight Ops" aria-pressed="false" aria-describedby="theme-desc">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg>
+        <span class="btn-label">Daylight Ops</span>
+      </button>
+      <span id="theme-desc" class="sr-only">Daylight Ops is a light theme, drawn like a whiteprint.</span>
+</div>
+      <div class="dial-tools" role="group" aria-label="Sphere view">
+        <button type="button" class="tool" id="cam-zoom-in" aria-label="Zoom in" data-tip="Zoom in">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"/></svg>
+        </button>
+        <button type="button" class="tool" id="cam-zoom-out" aria-label="Zoom out" data-tip="Zoom out">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h14"/></svg>
+        </button>
+        <button type="button" class="tool" id="cam-reset" aria-label="Recenter the sphere" data-tip="Recenter (R)">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="7"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>
+        </button>
+        <button type="button" class="tool" id="cam-labels" aria-pressed="true" aria-label="Desk names on the sphere" data-tip="Desk names">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h10M4 12h16M4 17h7"/></svg>
+        </button>
+      </div>
     <section class="panel spin-panel" id="spincard" aria-labelledby="spin-title">
       <div class="panel-head">
         <h2 id="spin-title">Spin drive</h2>
@@ -364,13 +348,19 @@
       </div>
     </section>
 
+
+      </div>
+    </details>
+    <details class="sphere-tab" id="tab-spider">
+      <summary>Spider connection</summary>
+      <div class="tab-body">
     <section class="panel spider-panel" id="bridge-panel" aria-labelledby="spider-title">
       <div class="panel-head">
         <h2 id="spider-title">Spider link</h2>
         <span id="link" class="status-chip checking" role="status">Checking</span>
       </div>
       <p id="bridge-summary" class="bridge-summary">Looking for the Spider extension in this browser.</p>
-      <p class="aside">Spider is optional. Phones and Cloud HQ work fine without it.</p>
+      <p class="aside">Spider is optional. A linked status means the browser bridge replied; it does not mean a separate computer is online. Phones and Cloud HQ work without it.</p>
       <p class="spider-phone">Spider is a desktop extension for Chrome or Edge, so there’s nothing to set up on a phone.</p>
       <div class="panel-actions">
         <button id="bridge-recheck" class="btn btn-quiet" type="button">Check again</button>
@@ -378,12 +368,49 @@
       <details class="howto">
         <summary>How to link Spider</summary>
         <ol>
-          <li>Use desktop Chrome or Edge with Spider 3.0 or newer loaded from <code>chrome://extensions</code> or <code>edge://extensions</code>. This site is already on Spider’s list, so there’s nothing to approve.</li>
+          <li>Use desktop Chrome or Edge with Spider 3.0 or newer loaded from <code>chrome://extensions</code> or <code>edge://extensions</code>. The installed extension must support this site and its SPHERE bridge; a new Spider version may require a compatibility check.</li>
           <li>Come back to this tab. If you just reloaded Spider, press <strong>Check again</strong> or refresh.</li>
           <li>Once linked, a spin started here or on Spider’s SPHERE page shows up in both.</li>
         </ol>
       </details>
     </section>
+
+      </div>
+    </details>
+    <details class="sphere-tab" id="tab-help">
+      <summary>How it works &amp; help</summary>
+      <div class="tab-body">
+    <div class="hero-copy">
+      <h2>Your work in orbit.</h2>
+      <p class="lede"><span id="greeting">Hello.</span> SPHERE is the front door to Caveman Focus, a private workspace for running a shop. Turn the sphere, pick a desk, and sign in to get to work.</p>
+      <div class="hero-actions">
+        <a class="btn btn-primary btn-large" id="hq-open-hero" href="https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site">Open workspace</a>
+        <a class="link-plain" id="straight-to-tasks" href="https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site/?desk=tasks">Go straight to Tasks</a>
+      </div>
+      <p class="tally">Six desks, one private HQ, and <a href="#faq-private" class="link-plain" id="no-secrets-link">no secrets on this page</a>.</p>
+      <p class="signin-note">Desks open in Cloud HQ, which asks for your ChatGPT sign-in.</p>
+    </div>
+
+      <aside class="home-tip" id="home-tip" aria-label="Tip" hidden>
+        <p>Wear it as a watch: tap <strong>Share</strong>, then <strong>Add to Home Screen</strong>. SPHERE then opens full screen.</p>
+        <button type="button" class="btn btn-text" id="home-tip-close">Got it</button>
+      </aside>
+  <section class="steps wrap" aria-labelledby="steps-title">
+    <h2 id="steps-title">How it works</h2>
+    <ol class="step-list">
+      <li>
+        <h3>Turn the sphere</h3>
+        <p>Drag it, nudge it with the arrow keys, or leave it to drift.</p>
+      </li>
+      <li>
+        <h3>Pick a desk</h3>
+        <p>Click a numbered marker or press its number. The parts list below uses the same numbers.</p>
+      </li>
+      <li>
+        <h3>Sign in and work</h3>
+        <p>The desk opens in Cloud HQ, which checks your sign-in first. Nothing private ever sits on this page.</p>
+      </li>
+    </ol>
   </section>
 
   <section class="faq wrap" id="questions" aria-labelledby="faq-title">
@@ -423,20 +450,29 @@
       </details>
     </div>
   </section>
-</main>
 
-<footer class="title-block wrap" aria-label="About this page">
+      </div>
+    </details>
+    <details class="sphere-tab" id="tab-about">
+      <summary>About &amp; revisions</summary>
+      <div class="tab-body">
+<div class="title-block wrap" aria-label="About this page">
   <dl class="tb-grid">
     <div class="tb-cell tb-name"><dt>Drawing</dt><dd>SPHERE front door</dd></div>
     <div class="tb-cell"><dt>Owner</dt><dd>Caveman Focus</dd></div>
-    <div class="tb-cell"><dt>Revision</dt><dd>J, 4 Dec 2026 <button type="button" class="btn btn-text" id="whatsnew-open" aria-haspopup="dialog" aria-controls="whatsnew">What’s new</button></dd></div>
+    <div class="tb-cell"><dt>Revision</dt><dd>K, 4 Dec 2026 <button type="button" class="btn btn-text" id="whatsnew-open" aria-haspopup="dialog" aria-controls="whatsnew">What’s new</button></dd></div>
     <div class="tb-cell"><dt>Material</dt><dd>Public page. Private data stays in Cloud HQ.</dd></div>
     <div class="tb-cell"><dt>Scale</dt><dd>1 marker = 1 desk</dd></div>
     <div class="tb-cell tb-keys"><dt>Shortcuts</dt><dd><kbd>/</kbd> find a desk, <kbd>1</kbd>–<kbd>6</kbd> pick a desk, <kbd>Space</kbd> spin or stop, <kbd>T</kbd> Daylight Ops, <kbd>?</kbd> every shortcut <button type="button" class="btn btn-text" id="keys-open" aria-haspopup="dialog" aria-controls="keysheet">All shortcuts</button></dd></div>
   </dl>
   <p class="copyright">© <span id="year">2026</span> Caveman Focus. Est. 2026.</p>
-</footer>
+</div>
 
+
+      </div>
+    </details>
+  </div>
+</main>
 <div class="mobile-dock" id="mobile-dock">
   <button type="button" class="btn btn-quiet" data-open-finder>Find a desk</button>
   <a class="btn btn-primary" href="https://caveman-focus-cloud-hq.whoiwts110217.chatgpt.site">Open workspace</a>
@@ -463,6 +499,7 @@
   <table class="rev-table">
     <thead><tr><th scope="col">Rev</th><th scope="col">What changed</th><th scope="col">Date</th></tr></thead>
     <tbody>
+      <tr><th scope="row">K</th><td>Sphere-first layout: six collapsible tabs contain desks, watch controls, settings and Spin Drive, Spider, help, and revision history. Existing desk destinations and watch controls remain available.</td><td>4 Dec 2026</td></tr>
       <tr><th scope="row">J</th><td>One stability release: recover old hosting links and malformed bookmarks, find desks even with a small spelling error, retain watch settings and refresh the offline cache without changing Spider or Cloud HQ links.</td><td>4 Dec 2026</td></tr>
       <tr><th scope="row">I</th><td>Adjust an active timer by a minute, see its expected end date, or repeat a completed timer.</td><td>4 Dec 2026</td></tr>
       <tr><th scope="row">H</th><td>Enter hours, minutes, and seconds, preview the duration, and save it before starting. Save named timer presets and pin a favorite to the watch.</td><td>4 Dec 2026</td></tr>
@@ -505,6 +542,6 @@
 
 <noscript><p class="noscript">The sphere needs JavaScript, but every desk is still one click away in the parts list.</p></noscript>
 
-<script type="module" src="site.js?v=b301a1aafa"></script>
+<script type="module" src="site.js?v=e46c809562"></script>
 </body>
 </html>

@@ -1250,3 +1250,33 @@ html.calm *, html.calm *::before, html.calm *::after { transition-duration: 0.01
   .tb-cell { background: #fff; }
   .faq details { break-inside: avoid; }
 }
+
+/* Rev K: keep the sphere prominent and put its existing controls in native disclosure tabs. */
+@media screen {
+  .hero { grid-template-columns: minmax(0, 1fr); min-height: 0; justify-items: center; gap: var(--s2); padding-bottom: var(--s3); }
+  .hero > .dial { width: 100%; max-width: 680px; order: 0; }
+  .hero .dial-stage { max-width: min(620px, 100%); }
+  .hero .net-note { width: 100%; max-width: 620px; }
+  .sphere-tabs { max-width: 740px; display: grid; gap: var(--s2); padding-block: var(--s3) var(--s8); }
+  .sphere-tab { min-width: 0; border: 1px solid var(--line-2); border-radius: 7px; background: var(--ground-2); }
+  .sphere-tab > summary { min-height: 48px; padding: var(--s3) var(--s4); display: flex; align-items: center; justify-content: space-between; gap: var(--s3); cursor: pointer; font-weight: 700; list-style: none; }
+  .sphere-tab > summary::-webkit-details-marker { display: none; }
+  .sphere-tab > summary::after { content: '+'; color: var(--chalk-2); font-size: 1.25rem; }
+  .sphere-tab[open] > summary::after { content: '−'; }
+  .sphere-tab[open] > summary { border-bottom: 1px solid var(--line); }
+  .tab-body { display: grid; gap: var(--s4); padding: var(--s4); min-width: 0; }
+  .tab-body > .wrap { width: 100%; max-width: none; padding-inline: 0; margin: 0; }
+  .tab-body > .steps, .tab-body > .desks, .tab-body > .faq, .tab-body > .title-block { padding-block: var(--s3); border-top: 0; }
+  .tab-body .panel { padding: var(--s3); border: 0; }
+  .tab-body .watch-panel { max-width: none; }
+  .tab-body .lock-card { max-width: none; width: 100%; }
+  .tab-body .hero-copy, .tab-body .home-tip { max-width: none; }
+  .tab-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+  .tab-actions .btn { min-height: 44px; }
+  .mobile-dock { display: none !important; }
+}
+@media screen and (max-width: 900px), screen and (orientation: landscape) and (max-height: 600px) {
+  .hero .dial-stage { max-width: min(600px, max(200px, var(--face-room)), 100%); }
+  .sphere-tabs { padding-inline: max(var(--s3), env(safe-area-inset-left)) max(var(--s3), env(safe-area-inset-right)); }
+  .tab-body { padding: var(--s3); }
+}

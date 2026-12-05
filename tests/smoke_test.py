@@ -107,6 +107,7 @@ with sync_playwright() as p:
     errs = []
     page.on("pageerror", lambda e: errs.append(str(e)))
     page.goto(BASE, wait_until="networkidle")
+    page.evaluate("document.querySelectorAll('.sphere-tab').forEach(tab => tab.open = true)")
     page.wait_for_timeout(1200)
     check("bridge: site reports linked with fake Spider", page.evaluate("window.sphereSite.spinState().linked") is True)
     check("bridge: status chip says Linked", page.inner_text("#link").strip() == "Linked", page.inner_text("#link"))
@@ -170,12 +171,14 @@ with sync_playwright() as p:
 
     # Hash deep link
     page.goto(BASE + "#workbench", wait_until="networkidle")
+    page.evaluate("document.querySelectorAll('.sphere-tab').forEach(tab => tab.open = true)")
     page.wait_for_timeout(1400)
     check("hash: #workbench picks Workbench", "Workbench" in page.inner_text("#lock-card"))
     check("no page errors in interaction run", not errs, "; ".join(errs[:3]))
 
     # Rev E: Daylight Ops, home desk, shortcut sheet, last opened, let the sphere decide
     page.goto(BASE, wait_until="networkidle")
+    page.evaluate("document.querySelectorAll('.sphere-tab').forEach(tab => tab.open = true)")
     page.wait_for_timeout(600)
     start_theme = page.get_attribute("html", "data-theme")
     page.mouse.click(5, 300)
@@ -190,6 +193,7 @@ with sync_playwright() as p:
     page.click("#lock-card button:has-text('Make home desk')")
     page.wait_for_timeout(200)
     page.goto(BASE, wait_until="networkidle")
+    page.evaluate("document.querySelectorAll('.sphere-tab').forEach(tab => tab.open = true)")
     page.wait_for_timeout(1200)
     check("home: SPHERE opens on the home desk", "Notes" in page.inner_text("#lock-card"), page.inner_text("#lock-card")[:60])
     check("home: hero link goes to the home desk", page.inner_text("#straight-to-tasks").strip() == "Go straight to Notes", page.inner_text("#straight-to-tasks"))
@@ -223,6 +227,7 @@ with sync_playwright() as p:
         errs = []
         page.on("pageerror", lambda e, errs=errs: errs.append(str(e)))
         page.goto(BASE, wait_until="networkidle")
+        page.evaluate("document.querySelectorAll('.sphere-tab').forEach(tab => tab.open = true)")
         page.wait_for_timeout(1500)
         check(f"{name}: light system setting starts Daylight Ops", page.get_attribute("html", "data-theme") == "light")
         overflow = page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
@@ -246,6 +251,7 @@ with sync_playwright() as p:
         errs = []
         page.on("pageerror", lambda e, errs=errs: errs.append(str(e)))
         page.goto(BASE, wait_until="networkidle")
+        page.evaluate("document.querySelectorAll('.sphere-tab').forEach(tab => tab.open = true)")
         page.evaluate("(insets) => { for (const [edge, value] of Object.entries(insets)) document.documentElement.style.setProperty('--safe-' + edge, value + 'px'); }", insets)
         page.evaluate("document.fonts.ready.then(() => true)")
         box = page.evaluate("(() => { const r = document.querySelector('.dial-stage').getBoundingClientRect(); return {top: r.top, bottom: r.bottom, left: r.left, right: r.right, width: r.width, height: r.height, vh: visualViewport.height, vw: visualViewport.width}; })()")
@@ -284,6 +290,7 @@ with sync_playwright() as p:
     errs = []
     page.on("pageerror", lambda e: errs.append(str(e)))
     page.goto(BASE, wait_until="networkidle")
+    page.evaluate("document.querySelectorAll('.sphere-tab').forEach(tab => tab.open = true)")
     page.wait_for_timeout(1200)
     check("watch: screen readers get the time as text", page.inner_text("#watch-readout").startswith("Time: "), page.inner_text("#watch-readout"))
     now = page.evaluate("""(() => { const s = window.sphereSite.watchState(); const d = new Date();
@@ -316,6 +323,7 @@ with sync_playwright() as p:
     stopped = page.evaluate("window.sphereSite.watchState().stopwatch")
     check("stopwatch: lets the screen sleep again when stopped", page.evaluate("window.__wake") == ["on", "off"], json.dumps(page.evaluate("window.__wake")))
     page.reload(wait_until="networkidle")
+    page.evaluate("document.querySelectorAll('.sphere-tab').forEach(tab => tab.open = true)")
     page.wait_for_timeout(600)
     kept = page.evaluate("window.sphereSite.watchState()")
     check("stopwatch: a reload keeps the mode, the time and the laps", kept["mode"] == "stopwatch" and not kept["stopwatch"]["running"] and kept["stopwatch"]["elapsed"] == stopped["elapsed"] and len(kept["stopwatch"]["laps"]) == 1, json.dumps(kept["stopwatch"]))
@@ -351,6 +359,7 @@ with sync_playwright() as p:
     ctx.add_init_script("if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1'); localStorage.setItem('sphereWatch', JSON.stringify({mode: 'timer', sw: {}, tm: {set: 30000, running: true, end: Date.now() - 2000, left: 30000}})); }")
     page = ctx.new_page()
     page.goto(BASE, wait_until="networkidle")
+    page.evaluate("document.querySelectorAll('.sphere-tab').forEach(tab => tab.open = true)")
     page.wait_for_timeout(700)
     done = page.evaluate("window.sphereSite.watchState()")
     check("timer: an ended timer says Time's up", done["timer"]["done"] and done["text"] == "Time’s up" and page.title().startswith("Time’s up"), done["text"] + " / " + page.title())
@@ -361,6 +370,7 @@ with sync_playwright() as p:
     ctx = browser.new_context(viewport={"width": 390, "height": 844}, reduced_motion="reduce")
     page = ctx.new_page()
     page.goto(BASE, wait_until="networkidle")
+    page.evaluate("document.querySelectorAll('.sphere-tab').forEach(tab => tab.open = true)")
     page.wait_for_timeout(1300)
     deg = page.evaluate("window.sphereSite.watchState().secondDeg")
     check("watch: in calm mode the seconds hand ticks", abs(deg / 6 - round(deg / 6)) < 1e-6, f"{deg}")
@@ -370,6 +380,7 @@ with sync_playwright() as p:
     ctx = browser.new_context(viewport={"width": 1280, "height": 800}, reduced_motion="reduce")
     page = ctx.new_page()
     page.goto(BASE, wait_until="networkidle")
+    page.evaluate("document.querySelectorAll('.sphere-tab').forEach(tab => tab.open = true)")
     page.wait_for_timeout(500)
     check("reduced motion: calm mode on by default", page.get_attribute("#calm-toggle", "aria-pressed") == "true")
     ctx.close()
@@ -378,6 +389,7 @@ with sync_playwright() as p:
     ctx = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2)
     page = ctx.new_page()
     page.goto(BASE + "404.html", wait_until="networkidle")
+    page.evaluate("document.querySelectorAll('.sphere-tab').forEach(tab => tab.open = true)")
     page.screenshot(path=str(OUT / "phone-404.png"))
     ctx.close()
 
@@ -393,6 +405,33 @@ with sync_playwright() as p:
     more_checks.run4c(browser, BASE, OUT, check, SITE)
     more_checks.run5(browser, BASE, OUT, check, SITE)
     more_checks.run5b(browser, BASE, OUT, check, SITE)
+    # Rev K: default collapsed layout and explicit disclosure.
+    for size in ({"width": 390, "height": 844}, {"width": 1440, "height": 900}):
+        ctx = browser.new_context(viewport=size, color_scheme="dark")
+        page = ctx.new_page()
+        errs = []
+        page.on("pageerror", lambda e: errs.append(str(e)))
+        page.goto(BASE, wait_until="networkidle")
+        check("tabs: six panels initially collapsed", page.locator(".sphere-tab").count() == 6 and page.locator(".sphere-tab[open]").count() == 0)
+        check("tabs: the sphere stays visible", page.locator("#globe").is_visible())
+        page.locator("#tab-settings > summary").click()
+        check("tabs: settings reveal Spin Drive and theme", page.locator("#spin").is_visible() and page.locator("#theme-toggle").is_visible())
+        page.locator("#spin").click()
+        page.locator("#tab-settings > summary").click()
+        check("tabs: collapsing settings does not stop the spin", page.evaluate("window.sphereSite.spinState().on") and not page.locator("#spin").is_visible())
+        page.evaluate("window.sphereSite.stopSpin()")
+        page.locator("#tab-spider > summary").click()
+        check("tabs: Spider status is available", page.locator("#link").is_visible())
+        page.locator("#tab-spider > summary").click()
+        page.locator("#tab-watch > summary").click()
+        check("tabs: watch settings remain available", page.locator("#watch-sound").is_visible())
+        page.locator("#tab-watch > summary").click()
+        page.goto(BASE + "#faq-links", wait_until="networkidle")
+        check("tabs: help deep links reveal their parent", page.locator("#tab-help").get_attribute("open") is not None and page.locator("#faq-links").get_attribute("open") is not None)
+        page.goto(BASE + "#tasks", wait_until="networkidle")
+        check("tabs: a desk deep link opens the desk tab", page.locator("#tab-desks").get_attribute("open") is not None and "Tasks" in page.inner_text("#lock-card"))
+        check("tabs: no page errors", not errs, str(errs))
+        ctx.close()
     browser.close()
 
 srv.shutdown()

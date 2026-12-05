@@ -22,7 +22,7 @@ const LOCAL = 'sphereSpin';
 const CALM_KEY = 'sphereCalmMode';
 const THEME_KEY = 'sphereTheme';
 const PREFS_KEY = 'sphereFrontDoor';
-const REVISION = 'J';
+const REVISION = 'K';
 const TAU = Math.PI * 2;
 const DEG = Math.PI / 180;
 
@@ -2289,6 +2289,7 @@ function setHash(id) {
 function selectDesk(id, opts = {}) {
   const d = DESK_BY_ID.get(id) || null;
   const keepsHash = opts.source === 'hash' || opts.source === 'return' || opts.source === 'api';
+  if (d && opts.source !== 'return' && opts.source !== 'api' && opts.source !== 'quiet') $('#tab-desks').open = true;
   if (!d) {
     selectedId = null;
     camGoal = null;
@@ -2799,10 +2800,19 @@ function applyHash() {
   const id = HASH_ALIASES[raw] || raw;
   if (DESK_BY_ID.has(id)) { selectDesk(id, { source: 'hash', announce: false }); return true; }
   const el = document.getElementById(raw);
-  if (el && el.tagName === 'DETAILS') el.open = true;
+  if (el) {
+    for (let node = el; node; node = node.parentElement) if (node.tagName === 'DETAILS') node.open = true;
+  }
   return false;
 }
 window.addEventListener('hashchange', applyHash);
+document.addEventListener('click', (event) => {
+  const link = event.target.closest?.('a[href^="#"]');
+  if (!link) return;
+  let target;
+  try { target = document.getElementById(decodeURIComponent(link.hash.slice(1))); } catch (e) { return; }
+  for (let node = target; node; node = node.parentElement) if (node.tagName === 'DETAILS') node.open = true;
+});
 
 // ------------------------------------------------------------------ greeting, dock, year
 function greeting(now = new Date()) {
@@ -2860,11 +2870,7 @@ $('#mast-watch').addEventListener('click', () => {
 
 const dock = $('#mobile-dock');
 if ('IntersectionObserver' in window) {
-  new IntersectionObserver(([en]) => {
-    const show = !en.isIntersecting && en.boundingClientRect.top < 0;
-    dock.classList.toggle('is-shown', show);
-    document.body.classList.toggle('dock-shown', show);
-  }).observe($('#hq-open-hero'));
+  dock.hidden = true; // Navigation now lives in the tabs.
   new IntersectionObserver(([en]) => {
     onScreen = en.isIntersecting;
     if (onScreen) wake();
