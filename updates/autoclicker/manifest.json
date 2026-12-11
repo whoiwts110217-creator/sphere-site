@@ -1,6 +1,6 @@
 {
-  "version": "1.5.24",
-  "url": "https://cavemanfocus.si/updates/autoclicker/CavemanFocus-AutoClicker-v1.5.24-update.zip",
-  "sha256": "9d5b01acd8c3cbf4c4438a708543c89721939fe25508d9696dbe2e038d1f4b7c",
-  "notes": "Local Spider camera with consent-based continuous screen preview, selectable FPS, PNG snapshots, WebM recording and local media preview. Apply preserves desktop dry-run mode unless explicitly changed. Native HP verification pending."
+  "version": "1.5.25",
+  "url": "https://cavemanfocus.si/updates/autoclicker/CavemanFocus-AutoClicker-v1.5.25-update.zip",
+  "sha256": "73fabb436c2e26f0054300a5cb9e622804ece702ae66d7d0a966b021ba0066d2",
+  "notes": "Pinned local screen preview, continuous opt-in voice listening, editable aliases and confirmation phrases, supervised live-input confirmation. Native HP testing pending."
 }
