@@ -1,0 +1,6 @@
+{
+  "version": "1.5.20",
+  "url": "https://cavemanfocus.si/updates/autoclicker/CavemanFocus-AutoClicker-v1.5.20-update.zip",
+  "sha256": "e9b83552e07ba883b572bd516729a086348877ef1bb1ab3b839c606f8ff139a1",
+  "notes": "Fixes Windows Forms Capture naming collision that prevented PowerShell compilation. Installation requires user confirmation."
+}
