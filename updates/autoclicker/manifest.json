@@ -1,6 +1,6 @@
 {
-  "version": "1.5.23",
-  "url": "https://cavemanfocus.si/updates/autoclicker/CavemanFocus-AutoClicker-v1.5.23-update.zip",
-  "sha256": "750c0fe3a61530d52831a143f6bf8cca186cf4521300356b86b71e9d70725699",
-  "notes": "All shortcuts popup; ten configurable global hotkeys including Stop, Unlock and Emergency; independent click and macro cursor capture; macro recording hotkey and shared click settings. Duplicate detection and binding rollback. Native Windows validation pending."
+  "version": "1.5.24",
+  "url": "https://cavemanfocus.si/updates/autoclicker/CavemanFocus-AutoClicker-v1.5.24-update.zip",
+  "sha256": "9d5b01acd8c3cbf4c4438a708543c89721939fe25508d9696dbe2e038d1f4b7c",
+  "notes": "Local Spider camera with consent-based continuous screen preview, selectable FPS, PNG snapshots, WebM recording and local media preview. Apply preserves desktop dry-run mode unless explicitly changed. Native HP verification pending."
 }
