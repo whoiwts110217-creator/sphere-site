@@ -1,6 +1,6 @@
 {
-  "version": "1.5.21",
-  "url": "https://cavemanfocus.si/updates/autoclicker/CavemanFocus-AutoClicker-v1.5.21-update.zip",
-  "sha256": "fe6e8f289b16c6eaff4a9daeb3b502c3df90cb2a7daa03699ee7a1c20f644f30",
-  "notes": "Conversational voice commands, spoken help, timing commands, official update channel selector and update launch cleanup. Reviewed dry-run drafts and installation confirmation retained."
+  "version": "1.5.22",
+  "url": "https://cavemanfocus.si/updates/autoclicker/CavemanFocus-AutoClicker-v1.5.22-update.zip",
+  "sha256": "88a5d0b0c83605ff1e18a2eab0c70576d7d8b6b1c82647a077c01e8f5d461a5c",
+  "notes": "Undo click settings, Stop + unlock (Shift+F7), reset click settings, visible dry-run switch, and protected capture during active playback. Includes v1.5.21 voice improvements."
 }
