@@ -1,6 +1,6 @@
 {
-  "version": "1.5.22",
-  "url": "https://cavemanfocus.si/updates/autoclicker/CavemanFocus-AutoClicker-v1.5.22-update.zip",
-  "sha256": "88a5d0b0c83605ff1e18a2eab0c70576d7d8b6b1c82647a077c01e8f5d461a5c",
-  "notes": "Undo click settings, Stop + unlock (Shift+F7), reset click settings, visible dry-run switch, and protected capture during active playback. Includes v1.5.21 voice improvements."
+  "version": "1.5.23",
+  "url": "https://cavemanfocus.si/updates/autoclicker/CavemanFocus-AutoClicker-v1.5.23-update.zip",
+  "sha256": "750c0fe3a61530d52831a143f6bf8cca186cf4521300356b86b71e9d70725699",
+  "notes": "All shortcuts popup; ten configurable global hotkeys including Stop, Unlock and Emergency; independent click and macro cursor capture; macro recording hotkey and shared click settings. Duplicate detection and binding rollback. Native Windows validation pending."
 }
