@@ -989,7 +989,7 @@ LIVE_SPIDER = """
     const f = window.__fake;
     const m = Object.assign({ channel: CH, from: 'spider', type, version: f.version }, extra || {});
     if (type === 'state') m.state = f.spin;
-    if (f.sharing !== null) { m.live = f.live; m.sharing = f.sharing; }
+    if (f.sharing !== null) { m.live = f.live; m.sharing = f.sharing; if (f.details) m.details = true; }
     if (f.commands !== null) m.commands = f.commands;
     window.postMessage(m, location.origin);
   };
@@ -1002,7 +1002,7 @@ LIVE_SPIDER = """
     // Spider 6.0: a button pressed on the site; Spider answers in one line
     if (m.type === 'command') { window.__fake.sent.push(m.command); post('reply', { id: m.id, ok: true, text: 'Spider did ' + m.command + '.' }); }
   });
-  window.__livePush = (live, sharing) => { window.__fake.live = live; window.__fake.sharing = sharing; post('live'); };
+  window.__livePush = (live, sharing, details) => { window.__fake.live = live; window.__fake.sharing = sharing; window.__fake.details = details === true; post('live'); };
   window.__cmdPush = (on) => { window.__fake.commands = on; post('live'); };
   document.addEventListener('DOMContentLoaded', () => post('ready'));
 })();
@@ -1170,6 +1170,22 @@ def run6(browser, BASE, OUT, check, SITE):
     page.wait_for_timeout(300)
     insp = page.evaluate("({status: document.querySelector('#insp-status').textContent, why: document.querySelector('#lock-card .lock-why').textContent, source: document.querySelector('#insp-source').textContent})")
     check("live: the Spider marker's card says what it's doing and how old that is", "step 3" in insp["why"] and "ago" in insp["source"] and "5.1.0-test" in insp["source"], json.dumps(insp))
+    hid = page.evaluate("document.getElementById('live-details').hidden")
+    check("live: without Spider's details switch, no task or next step box", hid is True)
+    # Spider 6.0, "Also show the task and next step on the SPHERE website": plain text, cut short, nothing else
+    page.evaluate("window.__livePush({state: 'browser', step: 4, route: 'browser', at: Date.now(), task: 'Find the price of <b>milk</b>\\n on example.com ' + 'x'.repeat(300), next: 'Click Search', url: 'https://example.com/private', typed: 'hunter2'}, true, true)")
+    page.wait_for_timeout(300)
+    det = page.evaluate("""({hidden: document.getElementById('live-details').hidden, task: document.getElementById('live-task').textContent,
+        next: document.getElementById('live-next').textContent, bold: document.querySelectorAll('#live-details b').length,
+        keys: Object.keys(window.sphereSite.live().state).sort(), body: document.body.innerText})""")
+    check("details: with Spider's second switch, the task and next step show as plain text, cut to 120 characters",
+          det["hidden"] is False and det["task"].startswith("Task: Find the price of <b>milk</b> on example.com") and len(det["task"]) <= len("Task: ") + 120
+          and det["next"] == "Next step: Click Search" and det["bold"] == 0, json.dumps({k: det[k] for k in ("hidden", "task", "next", "bold")}))
+    check("details: still no page address or typed words", det["keys"] == ["at", "next", "route", "state", "step", "task"] and "example.com/private" not in det["body"] and "hunter2" not in det["body"], json.dumps(det["keys"]))
+    page.evaluate("window.__livePush({state: 'browser', step: 5, route: 'browser', at: Date.now(), task: 'Find the price of milk', next: 'Click Buy'}, true, false)")
+    page.wait_for_timeout(300)
+    gone = page.evaluate("({hidden: document.getElementById('live-details').hidden, keys: Object.keys(window.sphereSite.live().state).sort(), body: document.body.innerText})")
+    check("details: switched off in Spider, the box goes and the words are dropped", gone["hidden"] is True and gone["keys"] == ["at", "route", "state", "step"] and "Click Buy" not in gone["body"], json.dumps(gone["keys"]))
     page.evaluate("window.__livePush({state: 'hacking', step: 5000, route: 'mars', at: Date.now() + 999999}, true)")
     page.wait_for_timeout(300)
     odd = page.evaluate("(() => { const s = window.sphereSite.live().state; return {state: s.state, step: s.step, route: s.route, future: s.at > Date.now()}; })()")

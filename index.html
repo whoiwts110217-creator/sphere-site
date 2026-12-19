@@ -51,9 +51,9 @@
 </script>
 <link rel="preload" href="fonts/big-shoulders-display.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/atkinson-hyperlegible-400.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="modulepreload" href="site.js?v=bbeacf2b27">
+<link rel="modulepreload" href="site.js?v=a3c487d91d">
 <link rel="modulepreload" href="spin.js?v=115da1498d">
-<link rel="stylesheet" href="site.css?v=70d0178b3e">
+<link rel="stylesheet" href="site.css?v=256e6d73b7">
 </head>
 <body>
 <!--
@@ -415,6 +415,8 @@
       </div>
       <p id="bridge-summary" class="bridge-summary">Looking for the Spider extension in this browser.</p>
       <p id="live-summary" class="live-summary"><span class="sdot" data-state="off" aria-hidden="true"></span><span id="live-text">Spider’s state: waiting for Spider to answer.</span></p>
+      <!-- Spider 6.0: only when Spider's owner allows it (Spider: Settings → Connected apps → Also show the task and next step). -->
+      <div id="live-details" class="live-details" hidden><p id="live-task"></p><p id="live-next"></p></div>
       <p class="aside">Spider is optional. A linked status means the browser bridge replied; it does not mean a separate computer is online. Phones and Cloud HQ work without it.</p>
       <p class="spider-phone">Spider is a desktop extension for Chrome or Edge, so there’s nothing to set up on a phone.</p>
       <div class="panel-actions">
@@ -437,7 +439,7 @@
           <li>Use desktop Chrome or Edge with Spider 3.0 or newer loaded from <code>chrome://extensions</code> or <code>edge://extensions</code>. The installed extension must support this site and its SPHERE bridge; a new Spider version may require a compatibility check.</li>
           <li>Come back to this tab. If you just reloaded Spider, press <strong>Check again</strong> or refresh.</li>
           <li>Once linked, a spin started here or on Spider’s SPHERE page shows up in both.</li>
-          <li>To see what Spider is doing, use Spider 5.1 or newer and turn on <strong>Settings → Connected apps → Show what Spider is doing on the SPHERE website</strong>. It shares a state word, the step number and where the next step goes. It stays in this browser.</li>
+          <li>To see what Spider is doing, use Spider 5.1 or newer and turn on <strong>Settings → Connected apps → Show what Spider is doing on the SPHERE website</strong>. It shares a state word, the step number and where the next step goes. It stays in this browser. Spider 6.0 can also share the task’s words and the next step, only with a second switch there (<strong>Also show the task and next step on the SPHERE website</strong>, off as Spider ships).</li>
           <li>To stop, pause or resume Spider from this page, use Spider 6.0 or newer and turn on <strong>Settings → Remote control → Take commands from the SPHERE website</strong>. The buttons show here once it’s on. From your phone, Spider can also take commands sent to an ntfy.sh topic only you know (same settings page).</li>
         </ol>
       </details>
@@ -839,6 +841,6 @@
 
 <noscript><p class="noscript">The sphere needs JavaScript, but every desk is still one click away in the parts list, and every room in Everything on the sphere.</p></noscript>
 
-<script type="module" src="site.js?v=bbeacf2b27"></script>
+<script type="module" src="site.js?v=a3c487d91d"></script>
 </body>
 </html>

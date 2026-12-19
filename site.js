@@ -317,26 +317,37 @@ function probeSpiderBridge() {
 }
 
 // Only a well-formed coarse state is kept: a known state word, a step number, a known route, a time.
-// No task text, captions or addresses, even if a newer Spider sent them.
-function cleanLive(v) {
+// No captions or addresses, even if a newer Spider sent them. The task and the next step only when
+// Spider's owner allowed them too (Spider 6.0: Settings → Connected apps → Also show the task and
+// next step on the SPHERE website, and Spider's bridge says details: true): one line of plain text
+// each, at most 120 characters, shown as text.
+const liveWords = (v) => String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
+function cleanLive(v, details = false) {
   if (!v || typeof v !== 'object') return null;
   const step = Number(v.step);
   const at = Number(v.at);
-  return {
+  const out = {
     state: LIVE_STATES.includes(v.state) ? v.state : 'idle',
     step: Number.isFinite(step) ? clamp(Math.floor(step), 0, 999) : 0,
     route: LIVE_ROUTES.includes(v.route) ? v.route : '',
     at: Number.isFinite(at) && at > 0 ? Math.min(at, Date.now()) : Date.now(),
   };
+  if (details === true) {
+    const task = liveWords(v.task), next = liveWords(v.next);
+    if (task) out.task = task;
+    if (next) out.next = next;
+  }
+  return out;
 }
-let realLive = { raw: null, sharing: null };   // what Spider itself last said
-function applyLive(raw, sharing, sample = false) {
-  const next = sharing === false ? null : cleanLive(raw);
+let realLive = { raw: null, sharing: null, details: false };   // what Spider itself last said
+function applyLive(raw, sharing, sample = false, details = false) {
+  const next = sharing === false ? null : cleanLive(raw, details === true && !sample);
   const was = spiderLive ? `${spiderLive.state}.${spiderLive.step}` : '';
   liveSample = sample && !!next;
   liveShared = sample ? true : sharing === false ? false : sharing === true || next ? true : null;
   spiderLive = next;
   if ((next ? `${next.state}.${next.step}` : '') !== was) livePulse = performance.now();
+  renderLiveDetails();
   renderBridgeStatus();
   wake();
 }
@@ -381,8 +392,8 @@ window.addEventListener('message', (e) => {
     spiderVersion = typeof m.version === 'string' ? m.version.slice(0, 20) : spiderVersion;
     clearTimeout(handshakeTimer);
     if (m.type === 'live' || 'live' in m) {
-      realLive = { raw: m.live, sharing: typeof m.sharing === 'boolean' ? m.sharing : null };
-      if (!liveSample) applyLive(realLive.raw, realLive.sharing);
+      realLive = { raw: m.live, sharing: typeof m.sharing === 'boolean' ? m.sharing : null, details: m.details === true };
+      if (!liveSample) applyLive(realLive.raw, realLive.sharing, false, realLive.details);
     }
     renderBridgeStatus();
     if (m.type === 'state' && !applySpin(m.state) && first) post('set', spin);
@@ -3729,6 +3740,15 @@ function liveSummary() {
   const route = spiderLive.route ? ` The next step goes to ${LIVE_ROUTE_WORDS[spiderLive.route]}.` : '';
   return `Spider’s state: ${spiderWord()}.${route} Said ${agoShort(spiderLive.at)}, by Spider${spiderVersion ? ` ${spiderVersion}` : ''} in this browser.`;
 }
+// The task and next step (only when Spider shares them): plain text, never markup.
+function renderLiveDetails() {
+  const box = $('#live-details');
+  if (!box) return;
+  const on = !!(spiderLive && liveShared && (spiderLive.task || spiderLive.next));
+  box.hidden = !on;
+  $('#live-task').textContent = on && spiderLive.task ? `Task: ${spiderLive.task}` : '';
+  $('#live-next').textContent = on && spiderLive.next ? `Next step: ${spiderLive.next}` : '';
+}
 function renderLive() {
   const key = spiderStateKey();
   const b = $('#spider-beacon');
@@ -3908,7 +3928,7 @@ const bayAPI = {
     orbitReset: () => { prefs.orbitDone = false; prefs.seen = []; save(PREFS_KEY, prefs); },
     toast: () => toast('A test toast. It goes away by itself.', 2800, { label: 'Undo', run: () => toast('Undone. Nothing changed.') }),
     sample: (state, step = 2, route = 'browser') => applyLive({ state, step, route, at: Date.now() }, true, true),
-    clearSample: () => { liveSample = false; applyLive(realLive.raw, realLive.sharing); },
+    clearSample: () => { liveSample = false; applyLive(realLive.raw, realLive.sharing, false, realLive.details); },
     forget: (key) => { try { localStorage.removeItem(key); } catch (e) { /* private mode */ } },
   },
 };

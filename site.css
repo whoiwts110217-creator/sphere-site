@@ -1587,7 +1587,7 @@ body {
 /* Spider is a desktop extension: a touch-only phone has nothing to link, and the Spider marker explains why */
 @media (hover: none) and (pointer: coarse) {
   .spider-beacon { display: none; }
-  .spider-panel .live-summary { display: none; }
+  .spider-panel .live-summary, .spider-panel .live-details { display: none; }
 }
 
 /* ------------------------------------------------------------------ the hero: the dial and, beside it, the picked marker */
@@ -1791,6 +1791,9 @@ body {
 .tab-tips b, .tab-tips strong { color: var(--chalk); }
 .live-summary { display: flex; align-items: center; gap: var(--s2); color: var(--chalk); }
 .live-summary .sdot { width: 12px; height: 12px; }
+.live-details { display: grid; gap: var(--s1); margin: 0; padding: var(--s2) var(--s3); border-left: 2px solid var(--violet); color: var(--chalk); overflow-wrap: anywhere; }
+.live-details[hidden] { display: none; }
+.live-details p { margin: 0; }
 
 /* ------------------------------------------------------------------ everything on the sphere: one card per marker */
 .atlas, .keymap { padding-block: var(--s7); border-top: 1px solid var(--line); }
