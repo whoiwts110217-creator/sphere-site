@@ -984,12 +984,13 @@ def run5b(browser, BASE, OUT, check, SITE):
 LIVE_SPIDER = """
 (() => {
   const CH = 'spider-sphere';
-  window.__fake = { version: '5.1.0-test', spin: null, live: null, sharing: null, siteTypes: [] };
-  const post = (type) => {
+  window.__fake = { version: '5.1.0-test', spin: null, live: null, sharing: null, siteTypes: [], commands: null, sent: [] };
+  const post = (type, extra) => {
     const f = window.__fake;
-    const m = { channel: CH, from: 'spider', type, version: f.version };
+    const m = Object.assign({ channel: CH, from: 'spider', type, version: f.version }, extra || {});
     if (type === 'state') m.state = f.spin;
     if (f.sharing !== null) { m.live = f.live; m.sharing = f.sharing; }
+    if (f.commands !== null) m.commands = f.commands;
     window.postMessage(m, location.origin);
   };
   window.addEventListener('message', (e) => {
@@ -998,8 +999,11 @@ LIVE_SPIDER = """
     window.__fake.siteTypes.push(m.type);
     if (m.type === 'hello') post('state');
     if (m.type === 'set' && m.state) window.__fake.spin = m.state;
+    // Spider 6.0: a button pressed on the site; Spider answers in one line
+    if (m.type === 'command') { window.__fake.sent.push(m.command); post('reply', { id: m.id, ok: true, text: 'Spider did ' + m.command + '.' }); }
   });
   window.__livePush = (live, sharing) => { window.__fake.live = live; window.__fake.sharing = sharing; post('live'); };
+  window.__cmdPush = (on) => { window.__fake.commands = on; post('live'); };
   document.addEventListener('DOMContentLoaded', () => post('ready'));
 })();
 """
@@ -1184,6 +1188,22 @@ def run6(browser, BASE, OUT, check, SITE):
     check("live: sharing on before Spider says anything is not an error", "hasn’t said" in said, said)
     types = page.evaluate("window.__fake.siteTypes")
     check("live: the page only ever says hello and sets the spin", types and set(types) <= {"hello", "set"}, json.dumps(types))
+    # Spider 6.0: Stop, Pause, Resume and "What's it doing?", only when Spider allows them
+    page.evaluate("document.getElementById('tab-spider').open = true")
+    hidden = page.evaluate("[document.getElementById('spider-remote').hidden, window.sphereSite.commandsShown()]")
+    check("remote: no Spider buttons until Spider allows them", hidden == [True, False], json.dumps(hidden))
+    page.evaluate("window.__cmdPush(true)")
+    page.wait_for_timeout(300)
+    shown = page.evaluate("[document.getElementById('spider-remote').hidden, window.sphereSite.commandsShown()]")
+    page.click("[data-spider-cmd=stop]")
+    page.wait_for_timeout(300)
+    rc = page.evaluate("({sent: window.__fake.sent, reply: document.getElementById('spider-reply').textContent, last: window.sphereSite.lastReply()})")
+    check("remote: allowed, the buttons show; Stop goes to Spider and its answer shows here",
+          shown == [False, True] and rc["sent"] == ["stop"] and rc["reply"] == "Spider did stop." and rc["last"] == "Spider did stop.", json.dumps([shown, rc]))
+    page.evaluate("window.__cmdPush(false)")
+    page.wait_for_timeout(300)
+    check("remote: switched off in Spider, the buttons go", page.evaluate("document.getElementById('spider-remote').hidden") is True)
+    page.evaluate("document.getElementById('tab-spider').open = false")
     check("Rev L with Spider: no console errors, warnings or page errors", not (errs + errs2), "; ".join((errs + errs2)[:4]))
     ctx.close()
 

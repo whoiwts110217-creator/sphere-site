@@ -51,7 +51,7 @@
 </script>
 <link rel="preload" href="fonts/big-shoulders-display.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/atkinson-hyperlegible-400.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="modulepreload" href="site.js?v=ad27cd770f">
+<link rel="modulepreload" href="site.js?v=bbeacf2b27">
 <link rel="modulepreload" href="spin.js?v=115da1498d">
 <link rel="stylesheet" href="site.css?v=70d0178b3e">
 </head>
@@ -420,6 +420,17 @@
       <div class="panel-actions">
         <button id="bridge-recheck" class="btn btn-quiet" type="button">Check again</button>
       </div>
+      <!-- Spider 6.0: shown only when Spider allows it (Spider: Settings → Remote control). -->
+      <div id="spider-remote" class="spider-remote" hidden>
+        <p class="aside">Spider lets this page stop, pause and resume it. It checks each press against its own settings and answers here.</p>
+        <div class="panel-actions">
+          <button class="btn" type="button" data-spider-cmd="stop">■ Stop Spider</button>
+          <button class="btn btn-quiet" type="button" data-spider-cmd="pause">Pause</button>
+          <button class="btn btn-quiet" type="button" data-spider-cmd="resume">Resume</button>
+          <button class="btn btn-quiet" type="button" data-spider-cmd="status">What’s it doing?</button>
+        </div>
+        <p id="spider-reply" class="live-summary" role="status"></p>
+      </div>
       <details class="howto">
         <summary>How to link Spider</summary>
         <ol>
@@ -427,6 +438,7 @@
           <li>Come back to this tab. If you just reloaded Spider, press <strong>Check again</strong> or refresh.</li>
           <li>Once linked, a spin started here or on Spider’s SPHERE page shows up in both.</li>
           <li>To see what Spider is doing, use Spider 5.1 or newer and turn on <strong>Settings → Connected apps → Show what Spider is doing on the SPHERE website</strong>. It shares a state word, the step number and where the next step goes. It stays in this browser.</li>
+          <li>To stop, pause or resume Spider from this page, use Spider 6.0 or newer and turn on <strong>Settings → Remote control → Take commands from the SPHERE website</strong>. The buttons show here once it’s on. From your phone, Spider can also take commands sent to an ntfy.sh topic only you know (same settings page).</li>
         </ol>
       </details>
     </section>
@@ -827,6 +839,6 @@
 
 <noscript><p class="noscript">The sphere needs JavaScript, but every desk is still one click away in the parts list, and every room in Everything on the sphere.</p></noscript>
 
-<script type="module" src="site.js?v=ad27cd770f"></script>
+<script type="module" src="site.js?v=bbeacf2b27"></script>
 </body>
 </html>

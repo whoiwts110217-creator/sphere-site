@@ -15,7 +15,9 @@
 // window.postMessage on channel "spider-sphere" (site sends hello/set, Spider
 // sends ready/state), the shared "sphereSpin" record where the newest "at"
 // wins, spin.js byte-identical to spider/extension/lib/spin.js, and the
-// window.sphereSite API that Spider's tests call.
+// window.sphereSite API that Spider's tests call. Spider 6.0 adds one more pair:
+// the site sends command (stop, pause, resume or status) and Spider sends reply,
+// and "commands: true" on Spider's messages when its owner allows the buttons.
 
 import * as SP from './spin.js?v=115da1498d';
 
@@ -339,12 +341,39 @@ function applyLive(raw, sharing, sample = false) {
   wake();
 }
 
+// ------------------------------------------------------------------ Spider's buttons (Spider 6.0)
+// Stop, Pause, Resume and "What's it doing?", shown only when Spider says its owner allows them
+// (Spider: Settings → Remote control). Spider checks every press against its own settings again
+// and answers in one line; this page never learns the task, the page or anything typed.
+let commandsOn = false, lastReply = '', cmdSeq = 0;
+function showCommands(on) {
+  commandsOn = !!on;
+  const box = $('#spider-remote');
+  if (box) box.hidden = !commandsOn;
+}
+function sendCommand(cmd) {
+  const command = String(cmd || '').slice(0, 40);
+  const id = `c${++cmdSeq}`;
+  const out = $('#spider-reply');
+  if (out) out.textContent = `Sent “${command}” to Spider…`;
+  window.postMessage({ channel: CH, from: 'site', type: 'command', command, id }, location.origin);
+  return id;
+}
+$$('[data-spider-cmd]').forEach((b) => b.addEventListener('click', () => sendCommand(b.dataset.spiderCmd)));
+
 window.addEventListener('message', (e) => {
   const m = e.data;
   if (e.source !== window || !m || m.channel !== CH || m.from !== 'spider') return;
   spiderSeenAt = Date.now();
   spiderMsgs += 1;
   if (m.type === 'ready') { post('hello'); return; }
+  if ('commands' in m) showCommands(m.commands === true);
+  if (m.type === 'reply') {
+    lastReply = String(m.text || '').slice(0, 600);
+    const out = $('#spider-reply');
+    if (out) out.textContent = lastReply;
+    return;
+  }
   if (m.type === 'state' || m.type === 'live') {
     const first = !linked;
     linked = true;
@@ -3776,6 +3805,7 @@ const CONTROLS = [
   { s: 'C69', sel: '#decide', name: 'Let the sphere decide', where: 'Settings tab', does: 'Spins and lands on a desk for you.' },
   { s: 'C70', sel: '#bridge-recheck', name: 'Check again', where: 'Spider tab', does: 'Asks Spider in this browser to answer again.' },
   { s: 'C71', sel: '.howto > summary', name: 'How to link Spider', where: 'Spider tab', does: 'The steps to link Spider and share its state.' },
+  { s: 'C72', sel: '[data-spider-cmd]', name: 'Spider buttons', where: 'Spider tab', does: 'Stop, pause or resume Spider, or ask what it’s doing. Shown only when Spider allows it (Spider 6.0: Settings → Remote control).' },
   { s: 'C80', sel: '#straight-to-tasks', name: 'Go straight to', where: 'Help tab', does: 'Opens your home desk, or Tasks.' },
   { s: 'C81', sel: '#no-secrets-link', name: 'No secrets', where: 'Help tab', does: 'Jumps to the answer about your data.' },
   { s: 'C82', sel: '#home-tip-close', name: 'Got it', where: 'Help tab, iPhone only', does: 'Hides the Add to Home Screen tip for good.' },
@@ -3921,6 +3951,10 @@ window.sphereSite = {
   picked: () => selectedId,
   layers: () => Object.assign({}, prefs.layers),
   live: () => ({ linked, version: spiderVersion || null, sharing: liveShared, sample: liveSample, state: spiderLive ? Object.assign({}, spiderLive) : null, word: spiderWord() }),
+  // Spider 6.0: its buttons (only when Spider allows them) and its last answer
+  command: (cmd) => sendCommand(cmd),
+  commandsShown: () => commandsOn,
+  lastReply: () => lastReply,
   plates: () => CONTROLS.map((c) => ({ serial: `SPH-${c.s}`, name: c.name, where: c.where, count: $$(c.sel).length })),
   unplated: () => $$(INTERACTIVE).filter((el) => !platesFor(el).length).map((el) => el.tagName.toLowerCase() + (el.id ? `#${el.id}` : '') + (el.className && typeof el.className === 'string' ? `.${el.className.trim().split(/\s+/).join('.')}` : '')),
   watchState: () => {
