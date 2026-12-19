@@ -2,7 +2,8 @@
 
 Serves this folder, loads the page in headless Chromium at five sizes, exercises the
 keyboard, finder and Spider handshake (with a stand-in for Spider's sphere-bridge.js),
-and saves screenshots.
+and saves screenshots. Rev L's checks (every marker's card, the key, the serial plates,
+the developer bay and Spider's live state) are in tests/more_checks.py, run6.
 
 Usage: python3 tests/smoke_test.py [site_dir] [screenshot_dir]
 Set CHROME=/path/to/chrome to use an installed Chrome instead of Playwright's Chromium.
@@ -405,6 +406,7 @@ with sync_playwright() as p:
     more_checks.run4c(browser, BASE, OUT, check, SITE)
     more_checks.run5(browser, BASE, OUT, check, SITE)
     more_checks.run5b(browser, BASE, OUT, check, SITE)
+    more_checks.run6(browser, BASE, OUT, check, SITE)
     # Rev K: default collapsed layout and explicit disclosure.
     for size in ({"width": 390, "height": 844}, {"width": 1440, "height": 900}):
         ctx = browser.new_context(viewport=size, color_scheme="dark")
@@ -412,7 +414,7 @@ with sync_playwright() as p:
         errs = []
         page.on("pageerror", lambda e: errs.append(str(e)))
         page.goto(BASE, wait_until="networkidle")
-        check("tabs: six panels initially collapsed", page.locator(".sphere-tab").count() == 6 and page.locator(".sphere-tab[open]").count() == 0)
+        check("tabs: seven panels initially collapsed", page.locator(".sphere-tab").count() == 7 and page.locator(".sphere-tab[open]").count() == 0)
         check("tabs: the sphere stays visible", page.locator("#globe").is_visible())
         page.locator("#tab-settings > summary").click()
         check("tabs: settings reveal Spin Drive and theme", page.locator("#spin").is_visible() and page.locator("#theme-toggle").is_visible())
@@ -429,7 +431,7 @@ with sync_playwright() as p:
         page.goto(BASE + "#faq-links", wait_until="networkidle")
         check("tabs: help deep links reveal their parent", page.locator("#tab-help").get_attribute("open") is not None and page.locator("#faq-links").get_attribute("open") is not None)
         page.goto(BASE + "#tasks", wait_until="networkidle")
-        check("tabs: a desk deep link opens the desk tab", page.locator("#tab-desks").get_attribute("open") is not None and "Tasks" in page.inner_text("#lock-card"))
+        check("tabs: a desk deep link picks the desk in the card beside the sphere", page.locator("#inspector").is_visible() and "Tasks" in page.inner_text("#lock-card"))
         check("tabs: no page errors", not errs, str(errs))
         ctx.close()
     browser.close()

@@ -977,3 +977,238 @@ def run5b(browser, BASE, OUT, check, SITE):
     sheet = page.evaluate("document.getElementById('keysheet').textContent")
     check("finder: it says you can type a time like 10 min or until 5 pm", "10 min" in ph and "until 5 pm" in sheet, ph)
     ctx.close()
+
+
+# A stand-in for Spider 5.1's sphere-bridge.js: the spin as before, plus the coarse live state
+# (a state word, a step number and a route) when the owner shares it. version and live are set per test.
+LIVE_SPIDER = """
+(() => {
+  const CH = 'spider-sphere';
+  window.__fake = { version: '5.1.0-test', spin: null, live: null, sharing: null, siteTypes: [] };
+  const post = (type) => {
+    const f = window.__fake;
+    const m = { channel: CH, from: 'spider', type, version: f.version };
+    if (type === 'state') m.state = f.spin;
+    if (f.sharing !== null) { m.live = f.live; m.sharing = f.sharing; }
+    window.postMessage(m, location.origin);
+  };
+  window.addEventListener('message', (e) => {
+    const m = e.data;
+    if (e.source !== window || !m || m.channel !== CH || m.from !== 'site') return;
+    window.__fake.siteTypes.push(m.type);
+    if (m.type === 'hello') post('state');
+    if (m.type === 'set' && m.state) window.__fake.spin = m.state;
+  });
+  window.__livePush = (live, sharing) => { window.__fake.live = live; window.__fake.sharing = sharing; post('live'); };
+  document.addEventListener('DOMContentLoaded', () => post('ready'));
+})();
+"""
+
+
+def run6(browser, BASE, OUT, check, SITE):
+    """Rev L, the Living Network: every marker has a card, a route, an outcome and a serial;
+    Spider's coarse state shows when Spider shares it; the key, the plates and the bay."""
+    def watch_errors(page):
+        errs = []
+        page.on("console", lambda m: errs.append(f"console.{m.type}: {m.text}") if m.type in ("error", "warning") else None)
+        page.on("pageerror", lambda e: errs.append(f"pageerror: {e}"))
+        return errs
+
+    # ---------------------------------------------------------------- desktop, no Spider in this browser
+    ctx = browser.new_context(viewport={"width": 1440, "height": 900}, color_scheme="dark", locale="en-US")
+    ctx.add_init_script(PROBES)
+    page = ctx.new_page()
+    errs = watch_errors(page)
+    page.goto(BASE, wait_until="networkidle")
+    page.wait_for_timeout(900)
+    nodes = page.evaluate("window.sphereSite.nodes()")
+    plates = page.evaluate("window.sphereSite.plates()")
+    kinds = sorted(set(n["kind"] for n in nodes))
+    check("map: the sphere carries the six desks plus rooms, tools and Spider", len(nodes) >= 25 and kinds == ["desk", "room", "spider", "tool"] and sum(n["kind"] == "desk" for n in nodes) == 6, f"{len(nodes)} {kinds}")
+    serials = [n["serial"] for n in nodes] + [p["serial"] for p in plates]
+    check("map: every marker and every control has its own serial", len(serials) == len(set(serials)) and all(s.startswith("SPH-") for s in serials), json.dumps([s for s in serials if serials.count(s) > 1][:6]))
+    cards = page.evaluate("""[...document.querySelectorAll('.node-card')].map((c) => ({id: c.dataset.node, route: (c.querySelector('.route-tag') || {}).textContent || '',
+        level: (c.querySelector('.status-tag') || {dataset: {}}).dataset.level || '', act: (c.querySelector('.nc-actions a, .nc-actions button') || {}).textContent || '',
+        why: (c.querySelector('.nc-why') || {}).textContent || ''}))""")
+    check("map: one card per marker in Everything on the sphere", sorted(c["id"] for c in cards) == sorted(n["id"] for n in nodes), f"{len(cards)} cards")
+    check("map: every card says where it goes before you use it", all(c["route"].strip() for c in cards), json.dumps([c["id"] for c in cards if not c["route"].strip()]))
+    dead = [c["id"] for c in cards if c["level"] not in ("works", "setup", "missing", "offline") or not (c["act"].strip() or c["why"].strip())]
+    check("map: every marker leads to a working action, a setup step or an explanation", not dead, json.dumps(dead))
+    away = [n for n in nodes if n["route"] == "away"]
+    check("map: links to other hosts are marked as their own host", len(away) == 3 and all(not n["url"].startswith(BASE) for n in away), json.dumps([n["url"] for n in away]))
+    hrefs = page.evaluate("[...document.querySelectorAll('a[href]')].map((a) => a.href)") + [n["url"] or "" for n in nodes]
+    check("map: the private playtest and Lantern Ridge stay off the page", not [h for h in hrefs if "/cue" in h or "lantern-ridge" in h], "")
+
+    # The panel beside the sphere: a room, a tool and Spider
+    # Picked the way a person does it: the card's name in Everything on the sphere.
+    # (The API, like Rev K's focusBeacon, leaves the address alone.)
+    page.click(".node-card[data-node='poho-lobby'] .nc-pick")
+    page.wait_for_timeout(500)
+    insp = page.evaluate("({serial: document.querySelector('#insp-serial').textContent, route: document.querySelector('#insp-route').textContent, source: document.querySelector('#insp-source').textContent, hash: location.hash})")
+    check("inspector: a sister site shows its host before you go, and where that comes from", insp["serial"] == "SPH-R05" and "poho-guest-lobby" in insp["route"] and "own host" in insp["route"].lower() and "Rev" in insp["source"], json.dumps(insp))
+    check("inspector: picking a marker gives it a link of its own", insp["hash"] == "#node-poho-lobby", insp["hash"])
+    page.click("#lock-card .lock-small button:has-text('Copy link')")
+    page.wait_for_timeout(150)
+    copied = page.evaluate("window.__copied.slice(-1)[0] || ''")
+    check("inspector: Copy link copies the marker's own link", copied.endswith("#node-poho-lobby"), copied)
+    page.evaluate("window.sphereSite.focusNode('stopwatch')")
+    page.wait_for_timeout(300)
+    page.click("#lock-card .btn-open")
+    page.wait_for_timeout(200)
+    check("inspector: a tool's button runs it right here", page.evaluate("window.sphereSite.watchState().mode") == "stopwatch")
+    page.evaluate("window.sphereSite.focusNode('spider')")
+    page.wait_for_timeout(300)
+    sp = page.evaluate("({level: document.querySelector('#insp-status').dataset.level, act: (document.querySelector('#lock-card .btn-open') || {}).textContent || ''})")
+    check("inspector: Spider without a link is a setup step, with the steps one click away", sp["level"] == "setup" and sp["act"] == "How to link Spider", json.dumps(sp))
+    page.click("#lock-card .btn-open")
+    page.wait_for_timeout(300)
+    check("inspector: How to link Spider opens the steps", page.evaluate("document.getElementById('tab-spider').open && document.querySelector('#tab-spider .howto').open"))
+    page.evaluate("document.getElementById('tab-spider').open = false; window.scrollTo(0, 0)")
+    page.wait_for_timeout(300)
+
+    # Keys: [ and ] step through every marker; Enter uses the picked one
+    page.keyboard.press("Escape")
+    page.focus("#globe")
+    seen = []
+    for _ in range(len(nodes)):
+        page.keyboard.press("]")
+        seen.append(page.evaluate("window.sphereSite.picked()"))
+    page.keyboard.press("]")
+    again = page.evaluate("window.sphereSite.picked()")
+    page.keyboard.press("[")
+    back = page.evaluate("window.sphereSite.picked()")
+    check("keys: ] steps through every marker and comes back round, [ steps back", sorted(seen) == sorted(n["id"] for n in nodes) and again == seen[0] and back == seen[-1], f"{len(set(seen))} seen, {again}, {back}")
+    page.evaluate("window.sphereSite.focusNode('timer')")
+    page.wait_for_timeout(200)
+    page.focus("#globe")
+    page.keyboard.press("Enter")
+    page.wait_for_timeout(200)
+    check("keys: Enter on the sphere uses the picked tool", page.evaluate("window.sphereSite.watchState().mode") == "timer")
+
+    # Layers: what the sphere shows, remembered in this browser
+    page.click("[data-layer=rooms]")
+    page.wait_for_timeout(200)
+    st = page.evaluate("({layers: window.sphereSite.layers(), off: document.querySelectorAll('.node-card.is-off').length, shown: window.sphereSite.nodes().filter((n) => n.shown).length})")
+    check("layers: Rooms off takes the ten rooms off the sphere and marks their cards", not st["layers"]["rooms"] and st["off"] == 10 and st["shown"] == len(nodes) - 10, json.dumps(st))
+    page.reload(wait_until="networkidle")
+    page.wait_for_timeout(500)
+    kept = page.evaluate("window.sphereSite.layers().rooms")
+    page.evaluate("window.sphereSite.focusNode('updates')")
+    page.wait_for_timeout(200)
+    check("layers: the choice is remembered, and picking a hidden room brings rooms back", kept is False and page.evaluate("window.sphereSite.layers().rooms") is True and page.evaluate("window.sphereSite.picked()") == "updates")
+    page.goto(BASE + "#node-stopwatch", wait_until="networkidle")
+    page.wait_for_timeout(500)
+    check("hash: #node-stopwatch picks the stopwatch on the sphere", page.evaluate("window.sphereSite.picked()") == "stopwatch")
+
+    # The key, the plates and the bay
+    key = page.evaluate("""({cards: document.querySelectorAll('.legend-card').length, routes: [...document.querySelectorAll('.legend-card .route-tag')].map((e) => e.dataset.route),
+        levels: [...document.querySelectorAll('.legend-card .status-tag')].map((e) => e.dataset.level), spokes: document.querySelectorAll('.map-spoke').length})""")
+    check("key: explains every marker, line, route, outcome, Spider state and temper colour, with a map", key["cards"] == 6 and sorted(key["routes"]) == sorted(set(n["route"] for n in nodes)) and sorted(key["levels"]) == ["missing", "offline", "setup", "works"] and key["spokes"] == 4, json.dumps(key))
+    page.evaluate("document.querySelectorAll('details').forEach((d) => { d.open = true; })")
+    try:
+        page.wait_for_function("!!document.querySelector('#bay-body .bay-sec')", timeout=6000)
+    except Exception:
+        pass
+    page.wait_for_timeout(300)
+    unplated = page.evaluate("window.sphereSite.unplated()")
+    check("plates: every control on the page has a serial plate, the developer bay's too", unplated == [], json.dumps(unplated[:6]))
+    rows = page.evaluate("document.querySelectorAll('#plates-body tr').length")
+    check("plates: the Key & map lists every marker and control", rows == len(nodes) + len(plates), f"{rows} rows")
+    empty = [p["serial"] for p in page.evaluate("window.sphereSite.plates()") if p["count"] == 0 and p["serial"] != "SPH-C112"]
+    check("plates: no plate names a control that isn't on the page", not empty, json.dumps(empty))
+    bay = page.evaluate("({switches: document.querySelectorAll('.bay-switch').length, readouts: document.querySelectorAll('.bay-row').length, keys: [...document.querySelectorAll('.bay-table tbody th')].map((e) => e.textContent)})")
+    check("bay: opens with every switch, live readouts and what this browser stores", bay["switches"] >= 13 and bay["readouts"] >= 15 and "sphereFrontDoor" in bay["keys"], json.dumps(bay))
+    page.click(".bay-switch:has-text('Desk names on the sphere')")
+    page.wait_for_timeout(150)
+    off = page.get_attribute("#cam-labels", "aria-pressed")
+    page.click(".bay-switch:has-text('Desk names on the sphere')")
+    check("bay: a switch changes the setting it names", off == "false" and page.get_attribute("#cam-labels", "aria-pressed") == "true", off)
+    page.click(".bay-sample[data-state=waiting]")
+    page.wait_for_timeout(200)
+    sample = page.evaluate("({word: document.querySelector('#beacon-word').textContent, state: document.querySelector('#spider-beacon').dataset.state, live: window.sphereSite.live(), text: document.querySelector('#live-text').textContent})")
+    page.click("#bay-body button:has-text('Clear the sample')")
+    page.wait_for_timeout(200)
+    cleared = page.evaluate("window.sphereSite.live()")
+    check("bay: a Spider sample shows on the beacon, always labelled as a sample", sample["state"] == "waiting" and "sample" in sample["word"].lower() and sample["live"]["sample"] is True and "not from Spider" in sample["text"], json.dumps(sample)[:200])
+    check("bay: clearing the sample goes back to what Spider itself says", cleared["sample"] is False and cleared["state"] is None, json.dumps(cleared))
+    page.screenshot(path=str(OUT / "revl-desktop-bay.png"), full_page=False)
+    check("Rev L desktop: no console errors, warnings or page errors", not errs, "; ".join(errs[:4]))
+    ctx.close()
+
+    # ---------------------------------------------------------------- an older Spider: the spin only
+    ctx = browser.new_context(viewport={"width": 1440, "height": 900}, color_scheme="dark")
+    ctx.add_init_script(LIVE_SPIDER.replace("'5.1.0-test'", "'4.3.0-test'"))
+    page = ctx.new_page()
+    errs = watch_errors(page)
+    page.goto(BASE, wait_until="networkidle")
+    page.wait_for_timeout(900)
+    live = page.evaluate("window.sphereSite.live()")
+    text = page.evaluate("document.querySelector('#live-text').textContent")   # the Spider tab starts closed
+    check("live: an older Spider is linked for the spin, and the page says 5.1 can show more", live["linked"] and live["sharing"] is None and "5.1" in text, text)
+    check("live: an older Spider gets no setup nag on its marker", page.evaluate("window.sphereSite.nodes().find((n) => n.id === 'spider').status.level") == "works")
+    ctx.close()
+
+    # ---------------------------------------------------------------- Spider 5.1, sharing what it's doing
+    ctx = browser.new_context(viewport={"width": 1440, "height": 900}, color_scheme="dark")
+    ctx.add_init_script(LIVE_SPIDER)
+    page = ctx.new_page()
+    errs2 = watch_errors(page)
+    page.goto(BASE, wait_until="networkidle")
+    page.wait_for_timeout(700)
+    page.evaluate("window.__livePush({state: 'desktop', step: 3, route: 'windows', at: Date.now() - 3000, task: 'Secret task words', url: 'https://example.com/private', typed: 'hunter2'}, true)")
+    page.wait_for_timeout(400)
+    got = page.evaluate("""({beacon: document.querySelector('#spider-beacon').dataset.state, word: document.querySelector('#beacon-word').textContent,
+        text: document.querySelector('#live-text').textContent, live: window.sphereSite.live(), body: document.body.innerText})""")
+    check("live: Spider's state word and step show on the beacon and in the Spider tab", got["beacon"] == "desktop" and "Windows" in got["word"] and "step 3" in got["word"] and "Windows" in got["text"], got["word"] + " / " + got["text"])
+    check("live: only the state word, step, route and time are kept", sorted((got["live"]["state"] or {}).keys()) == ["at", "route", "state", "step"], json.dumps(got["live"]))
+    check("live: the task, the page and anything typed never reach the page", "Secret task" not in got["body"] and "example.com/private" not in got["body"] and "hunter2" not in got["body"])
+    page.evaluate("window.sphereSite.focusNode('spider')")
+    page.wait_for_timeout(300)
+    insp = page.evaluate("({status: document.querySelector('#insp-status').textContent, why: document.querySelector('#lock-card .lock-why').textContent, source: document.querySelector('#insp-source').textContent})")
+    check("live: the Spider marker's card says what it's doing and how old that is", "step 3" in insp["why"] and "ago" in insp["source"] and "5.1.0-test" in insp["source"], json.dumps(insp))
+    page.evaluate("window.__livePush({state: 'hacking', step: 5000, route: 'mars', at: Date.now() + 999999}, true)")
+    page.wait_for_timeout(300)
+    odd = page.evaluate("(() => { const s = window.sphereSite.live().state; return {state: s.state, step: s.step, route: s.route, future: s.at > Date.now()}; })()")
+    check("live: an unknown state, a huge step or a future time is cleaned up", odd == {"state": "idle", "step": 999, "route": "", "future": False}, json.dumps(odd))
+    page.evaluate("window.__livePush({state: 'waiting', step: 4, route: 'you', at: Date.now()}, true)")
+    page.wait_for_timeout(300)
+    you = page.evaluate("document.querySelector('#live-text').textContent")
+    check("live: a question for you shows as one, not as a blank route", "a question" in you and "nothing runs" in you, you)
+    page.evaluate("window.__livePush(null, false)")
+    page.wait_for_timeout(300)
+    off = page.evaluate("({level: window.sphereSite.nodes().find((n) => n.id === 'spider').status.level, text: document.querySelector('#live-text').textContent, beacon: document.querySelector('#spider-beacon').dataset.state})")
+    check("live: sharing turned off in Spider is a setup step that names the switch", off["level"] == "setup" and "Connected apps" in off["text"] and off["beacon"] == "linked", json.dumps(off))
+    page.evaluate("window.__livePush(null, true)")
+    page.wait_for_timeout(300)
+    said = page.evaluate("document.querySelector('#live-text').textContent")
+    check("live: sharing on before Spider says anything is not an error", "hasn’t said" in said, said)
+    types = page.evaluate("window.__fake.siteTypes")
+    check("live: the page only ever says hello and sets the spin", types and set(types) <= {"hello", "set"}, json.dumps(types))
+    check("Rev L with Spider: no console errors, warnings or page errors", not (errs + errs2), "; ".join((errs + errs2)[:4]))
+    ctx.close()
+
+    # ---------------------------------------------------------------- a phone
+    ctx = browser.new_context(**PHONE, color_scheme="dark")
+    page = ctx.new_page()
+    errs = watch_errors(page)
+    page.goto(BASE, wait_until="networkidle")
+    page.wait_for_timeout(700)
+    beacon = page.evaluate("getComputedStyle(document.getElementById('spider-beacon')).display")
+    page.evaluate("window.sphereSite.focusNode('spider')")
+    page.wait_for_timeout(300)
+    sp = page.evaluate("({level: document.querySelector('#insp-status').dataset.level, why: document.querySelector('#lock-card .lock-why').textContent, buttons: document.querySelectorAll('#lock-card .btn-open').length})")
+    check("phone: no Spider beacon on a touch-only phone, and the Spider card explains why", beacon == "none" and sp["level"] == "missing" and "desktop extension" in sp["why"] and sp["buttons"] == 0, json.dumps([beacon, sp]))
+    r = tall_enough(page, ".node-card button, .node-card a, .chip-layer, .chip-node, #insp-links button")
+    check("phone: card buttons, layer switches and marker chips are 44px tall", r["n"] >= 30 and not r["small"], json.dumps(r)[:240])
+    page.evaluate("document.getElementById('atlas').scrollIntoView()")
+    page.wait_for_timeout(300)
+    page.keyboard.press("]")
+    page.wait_for_timeout(300)
+    toast = page.evaluate("({text: document.getElementById('toast').textContent, action: (document.querySelector('.toast-action') || {}).textContent || ''})")
+    if toast["action"] == "Details":
+        page.click(".toast-action")
+        page.wait_for_timeout(700)
+    shown = page.evaluate("(() => { const r = document.getElementById('inspector').getBoundingClientRect(); return r.top < innerHeight && r.bottom > 0; })()")
+    check("phone: picking from further down offers Details, which brings the card into view", toast["action"] == "Details" and shown, json.dumps(toast))
+    check("Rev L phone: no console errors, warnings or page errors", not errs, "; ".join(errs[:4]))
+    ctx.close()

@@ -5,6 +5,11 @@
 // times, copy-link, a shortcut sheet, Let the sphere decide and spin stats.
 // Rev F turns the dial into a watch: analog face and hands, a digital display,
 // a stopwatch and a countdown timer.
+// Rev L, the Living Network: the sphere maps everything (desks, rooms, tools and
+// Spider) with paths between what belongs together. Picking any marker shows
+// what it is, where it goes before you use it, and where that information comes
+// from. Spider can share a coarse live state. At the bottom: every marker as a
+// card, a key and map with a serial for every control, and a developer bay.
 //
 // Contract with Spider (keep it): the <meta name="spider-sphere-site"> tag,
 // window.postMessage on channel "spider-sphere" (site sends hello/set, Spider
@@ -22,7 +27,7 @@ const LOCAL = 'sphereSpin';
 const CALM_KEY = 'sphereCalmMode';
 const THEME_KEY = 'sphereTheme';
 const PREFS_KEY = 'sphereFrontDoor';
-const REVISION = 'K';
+const REVISION = 'L';
 const TAU = Math.PI * 2;
 const DEG = Math.PI / 180;
 
@@ -41,6 +46,62 @@ const PRESET_TURNS = [5, 15, 30];
 const trimSlash = (u) => String(u).replace(/\/$/, '');
 const URL_TO_DESK = new Map(DESKS.map((d) => [trimSlash(d.url), d.id]));
 URL_TO_DESK.set(trimSlash(JOB_ROOMS), 'workbench');
+
+// Rev L: everything else on the sphere. Desks stay first-class (numbered balloons, keys 1 to 6).
+// Every marker leads to a working action, a setup step or an explanation of what is missing, and
+// says where it goes before you use it. Only places the front door already linked to are on the
+// map: private playtests and unlinked pages stay off it. Serials never change between revisions.
+const ROUTE_NAMES = { here: 'This page', site: 'cavemanfocus.si', hq: 'Cloud HQ · sign-in', away: 'Its own host', spider: 'Spider' };
+const KIND_NAMES = { desk: 'Desk', room: 'Room', tool: 'Tool', spider: 'Spider' };
+const ROOMS = [
+  { id: 'updates', serial: 'SPH-R01', name: 'Updates & Projects', route: 'site', url: '/updates.html', use: 'Development updates and the public project directory.', lat: 38, lon: 72, links: ['mission', 'caveman'] },
+  { id: 'mission', serial: 'SPH-R02', name: 'Mission Control update', route: 'site', url: '/mission-control-update.html', use: 'The public development update for Mission Control: a report on work in progress, not a release.', lat: 60, lon: 100, links: ['updates'] },
+  { id: 'caveman', serial: 'SPH-R03', name: 'Caveman Focus projects', route: 'site', url: 'caveman-focus/', use: 'The original Caveman Focus page: Spider, SPHERE, MILLENNIUM and the LEGO manual.', lat: 14, lon: 88, links: ['updates', 'spider'] },
+  { id: 'poho', serial: 'SPH-R04', name: 'Poho Fight Night', route: 'site', url: '/poho/', use: 'The game’s page on this site. It links on to the game at its own host, which handles any sign-in.', lat: 4, lon: -66, links: ['poho-lobby', 'theater'] },
+  { id: 'poho-lobby', serial: 'SPH-R05', name: 'Temporary Poho Lobby', route: 'away', url: 'https://poho-guest-lobby.whoiwts110217.chatgpt.site/login', use: 'A guest lobby for Poho, on its own host.', lat: -32, lon: -60, links: ['poho'] },
+  { id: 'theater', serial: 'SPH-R06', name: 'Theater Lobby', route: 'away', url: 'https://theater-lobby.whoiwts110217.chatgpt.site', use: 'The theater’s lobby, on its own host.', lat: 30, lon: -86, links: ['poho', 'movies'] },
+  { id: 'movies', serial: 'SPH-R07', name: 'Movie Controls', route: 'away', url: 'https://infinity-wizard-3d.whoiwts110217.chatgpt.site/cinema-control.html', use: 'The cinema controls, on their own host.', lat: 52, lon: -118, links: ['theater'] },
+  { id: 'redhawk', serial: 'SPH-R08', name: 'RedHawk room', route: 'hq', url: '/redhawk/', use: 'Goes on to RedHawk Job Rooms through the Cloud HQ sign-in. This page holds no assessment data.', lat: 22, lon: -166, links: ['workbench', 'rhf-room'] },
+  { id: 'rhf-room', serial: 'SPH-R09', name: 'RHF Compliance Practice Room', route: 'site', url: '/draft-rhf-room/', use: 'A practice room with fictional records and simulated roles. Practice only, not certification.', lat: 0, lon: -144, links: ['redhawk', 'rhf-demo'] },
+  { id: 'rhf-demo', serial: 'SPH-R10', name: 'RHF Self-Assessment Demo', route: 'site', url: '/rhf-demo/', use: 'A public demo workbench with synthetic data only. Nothing is submitted anywhere.', lat: -22, lon: -152, links: ['rhf-room'] },
+];
+const TOOLS = [
+  { id: 'watch', serial: 'SPH-T1', name: 'Watch', use: 'The time and date, from this device’s clock.', links: ['stopwatch', 'timer'] },
+  { id: 'stopwatch', serial: 'SPH-T2', name: 'Stopwatch', use: 'A stopwatch with laps you can copy. It keeps counting through a reload.', links: ['timer'] },
+  { id: 'timer', serial: 'SPH-T3', name: 'Timer', use: 'A countdown that chimes when it ends, with presets and extra named timers.', links: ['focus'] },
+  { id: 'focus', serial: 'SPH-T4', name: 'Focus 25', use: 'A 25-minute focus timer, then a 5-minute break.', links: [] },
+  { id: 'spin', serial: 'SPH-T5', name: 'Spin drive', use: 'Spins the sphere at a set speed, for a set number of turns. Shared with Spider when it’s linked.', links: ['decide', 'spider'] },
+  { id: 'decide', serial: 'SPH-T6', name: 'Let the sphere decide', use: 'Can’t pick? The sphere spins and lands on a desk for you.', links: [] },
+  { id: 'finder', serial: 'SPH-T7', name: 'Finder', use: 'Find a desk, a room or a command by typing. A time like “10 min” starts a timer.', links: ['hq'] },
+];
+const SPIDER_NODES = [
+  { id: 'spider', serial: 'SPH-S1', name: 'Spider', route: 'spider', use: 'The optional Chrome or Edge extension on your PC. Linked, it shares the spin and can show what it’s doing.', lat: 54, lon: 2, links: ['millennium', 'caveman'] },
+  { id: 'millennium', serial: 'SPH-S2', name: 'MILLENNIUM board', route: 'spider', url: 'caveman-focus/', use: 'Spider’s evidence board: a puzzle of every capability, coloured by what has been proven.', lat: 70, lon: -52, links: [] },
+];
+const DESK_LINKS = { hq: ['tasks', 'notes', 'links', 'images', 'workbench'], workbench: ['redhawk'] };
+const ALL_NODES = [
+  ...DESKS.map((d) => Object.assign({}, d, { kind: 'desk', serial: `SPH-D${d.key}`, route: 'hq', links: DESK_LINKS[d.id] || [] })),
+  ...ROOMS.map((r) => Object.assign({ kind: 'room' }, r)),
+  ...TOOLS.map((x, i) => Object.assign({ kind: 'tool', route: 'here', orbit: 24 + i * (360 / TOOLS.length) }, x)),
+  ...SPIDER_NODES.map((s) => Object.assign({ kind: 'spider' }, s)),
+];
+const NODE_BY_ID = new Map(ALL_NODES.map((n) => [n.id, n]));
+// Paths go both ways; each pair is drawn once.
+const ADJ = new Map(ALL_NODES.map((n) => [n.id, new Set()]));
+const EDGES = [];
+ALL_NODES.forEach((n) => n.links.forEach((m) => {
+  if (!NODE_BY_ID.has(m) || ADJ.get(n.id).has(m)) return;
+  ADJ.get(n.id).add(m);
+  ADJ.get(m).add(n.id);
+  EDGES.push([n.id, m]);
+}));
+const LAYER_OF = { desk: 'desks', room: 'rooms', tool: 'tools', spider: 'spider' };
+ROOMS.forEach((r) => URL_TO_DESK.set(trimSlash(new URL(r.url, location.href).href), r.id));   // rooms remember when they were opened, too
+// What Spider may share with this page: a state word, a step number, where the next step goes, and when.
+const LIVE_STATES = ['idle', 'thinking', 'research', 'browser', 'desktop', 'python', 'tools', 'waiting', 'paused', 'done', 'error', 'loop'];
+const LIVE_ROUTES = ['browser', 'windows', 'clicker', 'python', 'tools', 'ai', 'you'];
+const LIVE_WORDS = { idle: 'Idle', thinking: 'Thinking', research: 'Researching', browser: 'Working in the browser', desktop: 'Working in Windows', python: 'Running Python', tools: 'Using its tools', waiting: 'Waiting for you', paused: 'Paused', done: 'Done', error: 'Stopped with an error', loop: 'Repeating a loop' };
+const LIVE_ROUTE_WORDS = { browser: 'the browser', windows: 'Windows', clicker: 'the paired Clicker', python: 'Python', tools: 'its tools', ai: 'an AI chat', you: 'you: a question, and nothing runs' };
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => Array.from(el.querySelectorAll(s));
@@ -73,10 +134,14 @@ function ago(ts) {
 }
 
 // ------------------------------------------------------------------ preferences (this browser only)
+const LAYER_DEFAULTS = { rooms: true, tools: true, spider: true, paths: true };
 const prefs = Object.assign(
-  { visits: 0, last: null, home: null, seen: [], orbitDone: false, labels: true, opened: {}, spunDay: '', spunToday: 0 },
+  { visits: 0, last: null, home: null, seen: [], orbitDone: false, labels: true, opened: {}, spunDay: '', spunToday: 0, layers: {} },
   load(PREFS_KEY, {}) || {}
 );
+prefs.layers = Object.assign({}, LAYER_DEFAULTS, prefs.layers && typeof prefs.layers === 'object' ? prefs.layers : {});
+Object.keys(prefs.layers).forEach((k) => { if (!(k in LAYER_DEFAULTS) || typeof prefs.layers[k] !== 'boolean') delete prefs.layers[k]; });
+prefs.layers = Object.assign({}, LAYER_DEFAULTS, prefs.layers);
 prefs.visits = (Number(prefs.visits) || 0) + 1;
 prefs.seen = Array.isArray(prefs.seen) ? prefs.seen.filter((id) => DESK_BY_ID.has(id)) : [];
 if (!DESK_BY_ID.has(prefs.home)) prefs.home = null;
@@ -125,6 +190,15 @@ let spiderVersion = '';
 let bridgeChecking = true;
 let handshakeTimer = null;
 let nudgedFor = 0;
+// Spider's coarse live state (Rev L). null: Spider never said; false: Spider says sharing is off.
+let liveShared = null;
+let spiderLive = null;
+let liveSample = false;          // a sample from the developer bay, never shown as Spider's own
+let spiderSeenAt = 0;            // when Spider's bridge last said anything
+let spiderMsgs = 0;
+let bridgeCheckedAt = 0;
+let livePulse = 0;               // when the live state last changed: a ring on the Spider marker
+const phoneLike = window.matchMedia('(hover: none) and (pointer: coarse)');
 
 const post = (type, state) => window.postMessage({ channel: CH, from: 'site', type, state }, location.origin);
 
@@ -175,6 +249,8 @@ function renderSpin(full) {
     : 'Ready when you are.';
   $$('[data-rpm-preset]').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.rpmPreset) === spin.rpm)));
   $$('[data-turns-preset]').forEach((b) => b.setAttribute('aria-pressed', String(SP.parseTurns(b.dataset.turnsPreset) === spin.target)));
+  if (typeof renderAtlasState === 'function') renderAtlasState();
+  if (selectedId === 'spin') renderInspector();
 }
 
 // Spin stats: turns spun today in this browser
@@ -197,10 +273,13 @@ function renderStats() {
   $('#spinstats').textContent = whole >= 1
     ? `Today in this browser: ${whole.toLocaleString()} turn${whole === 1 ? '' : 's'}, or ${Math.round(t * 360).toLocaleString()}° of spin.`
     : 'No spin yet today.';
+  const odo = $('#fun-odometer');
+  if (odo) odo.textContent = whole >= 1 ? `Spin odometer: ${whole.toLocaleString()} turn${whole === 1 ? '' : 's'} today, ${Math.round(t * 360).toLocaleString()}° in all.` : 'Spin odometer: no spin yet today.';
 }
 
 // ------------------------------------------------------------------ Spider handshake (honest: says linked only when Spider answers)
 function renderBridgeStatus() {
+  renderLive();
   const chip = $('#link');
   const summary = $('#bridge-summary');
   if (linked) {
@@ -222,7 +301,8 @@ function renderBridgeStatus() {
 }
 
 function probeSpiderBridge() {
-  if (linked) { renderBridgeStatus(); return; }
+  bridgeCheckedAt = Date.now();
+  if (linked) { post('hello'); renderBridgeStatus(); return; }
   bridgeChecking = true;
   renderBridgeStatus();
   clearTimeout(handshakeTimer);
@@ -234,18 +314,49 @@ function probeSpiderBridge() {
   }, 900);
 }
 
+// Only a well-formed coarse state is kept: a known state word, a step number, a known route, a time.
+// No task text, captions or addresses, even if a newer Spider sent them.
+function cleanLive(v) {
+  if (!v || typeof v !== 'object') return null;
+  const step = Number(v.step);
+  const at = Number(v.at);
+  return {
+    state: LIVE_STATES.includes(v.state) ? v.state : 'idle',
+    step: Number.isFinite(step) ? clamp(Math.floor(step), 0, 999) : 0,
+    route: LIVE_ROUTES.includes(v.route) ? v.route : '',
+    at: Number.isFinite(at) && at > 0 ? Math.min(at, Date.now()) : Date.now(),
+  };
+}
+let realLive = { raw: null, sharing: null };   // what Spider itself last said
+function applyLive(raw, sharing, sample = false) {
+  const next = sharing === false ? null : cleanLive(raw);
+  const was = spiderLive ? `${spiderLive.state}.${spiderLive.step}` : '';
+  liveSample = sample && !!next;
+  liveShared = sample ? true : sharing === false ? false : sharing === true || next ? true : null;
+  spiderLive = next;
+  if ((next ? `${next.state}.${next.step}` : '') !== was) livePulse = performance.now();
+  renderBridgeStatus();
+  wake();
+}
+
 window.addEventListener('message', (e) => {
   const m = e.data;
   if (e.source !== window || !m || m.channel !== CH || m.from !== 'spider') return;
+  spiderSeenAt = Date.now();
+  spiderMsgs += 1;
   if (m.type === 'ready') { post('hello'); return; }
-  if (m.type === 'state') {
+  if (m.type === 'state' || m.type === 'live') {
     const first = !linked;
     linked = true;
     bridgeChecking = false;
-    spiderVersion = m.version || spiderVersion;
+    spiderVersion = typeof m.version === 'string' ? m.version.slice(0, 20) : spiderVersion;
     clearTimeout(handshakeTimer);
+    if (m.type === 'live' || 'live' in m) {
+      realLive = { raw: m.live, sharing: typeof m.sharing === 'boolean' ? m.sharing : null };
+      if (!liveSample) applyLive(realLive.raw, realLive.sharing);
+    }
     renderBridgeStatus();
-    if (!applySpin(m.state) && first) post('set', spin);
+    if (m.type === 'state' && !applySpin(m.state) && first) post('set', spin);
   }
 });
 
@@ -330,23 +441,44 @@ renderCalm();
 
 // ------------------------------------------------------------------ theme: night (default) or Daylight Ops, a whiteprint
 const PALETTES = {
+  // Night is the Living Network: deep space, electric blue, violet haze, gold for what you picked.
   dark: {
-    ink: '232, 239, 244', plate: 'rgba(11, 31, 51, 0.86)', balloon: '#0b1f33', keyInk: '#e8eff4', keyInkOn: '#0b1f33',
-    labelInk: '#d9e4ec', labelHot: '#ffffff', accent: '#e7c35e', orbit: '231, 195, 94', atmo: '167, 199, 218',
-    body: ['#20507b', '#143a5e', '#0a1d31'], stars: true, limb: 0.5, grid: [0.1, 0.075], hidden: 0.1, ringBack: 0.13, ring: 0.55, tick: [0.8, 0.5], axis: 0.28,
+    ink: '238, 243, 255', plate: 'rgba(7, 11, 30, 0.88)', balloon: '#0a1024', keyInk: '#eef3ff', keyInkOn: '#0a1024',
+    labelInk: '#dbe4fb', labelHot: '#ffffff', accent: '#e7c35e', orbit: '59, 201, 219', atmo: '77, 171, 247', haze: '151, 117, 250',
+    path: '151, 117, 250', pathHot: '231, 195, 94', glow: true,
+    face: ['rgba(26, 38, 96, 0.62)', 'rgba(5, 8, 24, 0.95)'], lcd: 'rgba(4, 7, 22, 0.93)', lcdInk: '#eef3ff',
+    body: ['#3166b8', '#172e6e', '#070c26'], stars: true, limb: 0.55, grid: [0.1, 0.075], hidden: 0.1, ringBack: 0.13, ring: 0.55, tick: [0.8, 0.5], axis: 0.28,
   },
   light: {
     ink: '18, 53, 91', plate: 'rgba(244, 247, 251, 0.92)', balloon: '#ffffff', keyInk: '#12355b', keyInkOn: '#ffffff',
-    labelInk: '#12355b', labelHot: '#06182b', accent: '#9a6a00', orbit: '160, 110, 10', atmo: '18, 53, 91',
+    labelInk: '#12355b', labelHot: '#06182b', accent: '#9a6a00', orbit: '12, 133, 153', atmo: '18, 53, 91', haze: '112, 72, 232',
+    path: '112, 72, 232', pathHot: '154, 106, 0', glow: false,
+    face: ['rgba(255, 255, 255, 0.96)', 'rgba(225, 233, 243, 0.98)'], lcd: 'rgba(255, 255, 255, 0.97)', lcdInk: '#12355b',
     body: ['#ffffff', '#eef3f9', '#d5e0ec'], stars: false, limb: 0.72, grid: [0.12, 0.09], hidden: 0.17, ringBack: 0.18, ring: 0.7, tick: [0.85, 0.55], axis: 0.4,
   },
 };
 let theme = root.dataset.theme === 'light' ? 'light' : 'dark';   // set before paint by the script in <head>
 let PAL = PALETTES[theme];
 const deskColor = {};
+const kindColor = {};
 function readDeskColors() {
   const cs = getComputedStyle(root);
-  DESKS.forEach((d) => { deskColor[d.id] = cs.getPropertyValue(`--t${d.key}`).trim() || '#e8eff4'; });
+  const v = (name, fallback) => cs.getPropertyValue(name).trim() || fallback;
+  DESKS.forEach((d) => { deskColor[d.id] = v(`--t${d.key}`, '#e8eff4'); });
+  kindColor.room = v('--k-room', '#9775fa');
+  kindColor.away = v('--k-away', '#e599f7');
+  kindColor.tool = v('--k-tool', '#3bc9db');
+  kindColor.block = v('--k-block', '#868e96');
+  ['idle', 'thinking', 'research', 'browser', 'desktop', 'python', 'tools', 'waiting', 'paused', 'done', 'error', 'loop', 'linked', 'off', 'checking']
+    .forEach((s) => { kindColor[`st-${s}`] = v(`--st-${s}`, '#4dabf7'); });
+}
+// The colour a marker is drawn in: desks keep their temper colour, Spider wears its state.
+function nodeColor(n) {
+  if (n.kind === 'desk') return deskColor[n.id];
+  if (n.kind === 'room') return n.route === 'away' ? kindColor.away : kindColor.room;
+  if (n.kind === 'tool') return kindColor.tool;
+  if (n.id === 'spider') return kindColor[`st-${spiderStateKey()}`];
+  return kindColor.block;
 }
 function storedTheme() {
   try { const t = localStorage.getItem(THEME_KEY); return t === 'light' || t === 'dark' ? t : null; } catch (e) { return null; }
@@ -358,7 +490,7 @@ function applyTheme(next, persist) {
   if (persist) { try { localStorage.setItem(THEME_KEY, theme); } catch (e) { /* private mode */ } }
   $('#theme-toggle').setAttribute('aria-pressed', String(theme === 'light'));
   const meta = $('meta[name="theme-color"]');
-  if (meta) meta.setAttribute('content', theme === 'light' ? '#f4f7fb' : '#0b1f33');
+  if (meta) meta.setAttribute('content', theme === 'light' ? '#f4f7fb' : '#070b1d');
   readDeskColors();
   wake();
 }
@@ -438,20 +570,38 @@ for (let lon = 0; lon < 360; lon += 5) {
   const len = major ? 0.085 : mid ? 0.05 : 0.03;
   TICKS.push({ lon, major, a: P(0, lon, RING_K), b: P(0, lon, RING_K + len), label: String((360 - lon) % 360) });
 }
-// One inclined construction orbit (drawn as a chain line)
-const ORBIT = [];
-{
-  const tx = 0.46, tz = -0.32;
-  const cx = Math.cos(tx), sx = Math.sin(tx), cz = Math.cos(tz), sz = Math.sin(tz);
-  for (let a = 0; a <= 360; a += 3) {
-    const r = a * DEG;
-    const x0 = Math.cos(r) * ORBIT_K, z0 = Math.sin(r) * ORBIT_K;
-    const y1 = -z0 * sx, z1 = z0 * cx;
-    ORBIT.push([x0 * cz - y1 * sz, x0 * sz + y1 * cz, z1]);
-  }
+// One inclined construction orbit (drawn as a chain line). The tools ride on it as satellites.
+const TILT = { cx: Math.cos(0.46), sx: Math.sin(0.46), cz: Math.cos(-0.32), sz: Math.sin(-0.32) };
+function orbitPoint(deg, k = ORBIT_K) {
+  const r = deg * DEG;
+  const x0 = Math.cos(r) * k, z0 = Math.sin(r) * k;
+  const y1 = -z0 * TILT.sx, z1 = z0 * TILT.cx;
+  return [x0 * TILT.cz - y1 * TILT.sz, x0 * TILT.sz + y1 * TILT.cz, z1];
 }
+const ORBIT = [];
+for (let a = 0; a <= 360; a += 3) ORBIT.push(orbitPoint(a));
 const AXIS = [[0, -1.24, 0], [0, 1.24, 0]];
-const NODES = DESKS.map((d) => Object.assign({}, d, { p: P(d.lat, d.lon) }));
+// Every marker, with its place: desks, rooms and Spider on the surface, tools on the orbit.
+const NODES = ALL_NODES.map((n) => Object.assign(n, { p: n.kind === 'tool' ? orbitPoint(n.orbit) : P(n.lat, n.lon) }));
+// Paths follow a great circle, lifted off the surface in the middle like a flight path.
+const vlen = (v) => Math.hypot(v[0], v[1], v[2]);
+const EDGE_PTS = EDGES.map(([a, b]) => {
+  const A = NODE_BY_ID.get(a).p, B = NODE_BY_ID.get(b).p;
+  const la = vlen(A), lb = vlen(B);
+  const ua = A.map((x) => x / la), ub = B.map((x) => x / lb);
+  const dot = clamp(ua[0] * ub[0] + ua[1] * ub[1] + ua[2] * ub[2], -1, 1);
+  const om = Math.acos(dot), so = Math.sin(om);
+  const steps = Math.max(8, Math.round(om / (6 * DEG)));
+  const pts = [];
+  for (let i = 0; i <= steps; i++) {
+    const s = i / steps;
+    const wa = so < 1e-4 ? 1 - s : Math.sin((1 - s) * om) / so, wb = so < 1e-4 ? s : Math.sin(s * om) / so;
+    const r = la + (lb - la) * s + 0.015 + 0.07 * Math.sin(Math.PI * s) * Math.min(1, om / 0.8);
+    pts.push([(ua[0] * wa + ub[0] * wb) * r, (ua[1] * wa + ub[1] * wb) * r, (ua[2] * wa + ub[2] * wb) * r]);
+  }
+  return { a, b, pts };
+});
+function nodeShown(n) { return n.kind === 'desk' || prefs.layers[LAYER_OF[n.kind]] !== false; }
 // Background stars, deterministic so the sky doesn't reshuffle on reload
 const STARS = Array.from({ length: 78 }, (_, i) => ({
   x: ((i * 73.137 + 11) % 100) / 100,
@@ -588,6 +738,276 @@ function drawDigitsCentered(text, x, y, size, color) {
   for (let i = 0; i < text.length; i++) ctx.fillText(text[i], start + i * cell, y);
 }
 
+// '#rrggbb' (or '#rgb') with an alpha, for glows and pulses.
+function hexA(color, a) {
+  const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(color || '');
+  if (!m) return color;
+  const h = m[1].length === 3 ? m[1].replace(/./g, (c) => c + c) : m[1];
+  return `rgba(${parseInt(h.slice(0, 2), 16)}, ${parseInt(h.slice(2, 4), 16)}, ${parseInt(h.slice(4, 6), 16)}, ${a.toFixed(3)})`;
+}
+
+// A name on a small plate beside a marker, kept inside the canvas.
+function drawPlateLabel(text, x, y, gap, right, hot) {
+  const labelSize = Math.max(12, Math.round(14 * sf));
+  ctx.font = `700 ${labelSize}px "Atkinson Hyperlegible", system-ui, sans-serif`;
+  const tw = ctx.measureText(text).width;
+  const pad = 5 * sf;
+  let lx = right ? x + gap : x - gap - tw;
+  lx = clamp(lx, 4, W - tw - 4);
+  ctx.fillStyle = PAL.plate;
+  ctx.fillRect(lx - pad, y - labelSize * 0.75, tw + pad * 2, labelSize * 1.5);
+  ctx.fillStyle = hot ? PAL.labelHot : PAL.labelInk;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, lx, y + 1);
+}
+
+const SPIDER_BUSY = ['thinking', 'research', 'browser', 'desktop', 'python', 'tools', 'loop'];
+// The glyph for each kind of marker: a diamond for a room (hollow if it lives on its own host),
+// a satellite for a tool, the emblem for Spider and a puzzle block for MILLENNIUM.
+function drawGlyph(n, x, y, r, color, now) {
+  const edge = theme === 'light' ? '#ffffff' : '#050816';
+  ctx.lineJoin = 'round';
+  if (n.kind === 'room') {
+    ctx.beginPath();
+    ctx.moveTo(x, y - r); ctx.lineTo(x + r, y); ctx.lineTo(x, y + r); ctx.lineTo(x - r, y);
+    ctx.closePath();
+    if (n.route === 'away') {
+      ctx.fillStyle = PAL.balloon; ctx.fill();
+      ctx.strokeStyle = color; ctx.lineWidth = Math.max(1.6, 2 * sf); ctx.stroke();
+    } else {
+      ctx.fillStyle = color; ctx.fill();
+      ctx.strokeStyle = edge; ctx.lineWidth = Math.max(1, 1.2 * sf); ctx.stroke();
+    }
+  } else if (n.kind === 'tool') {
+    const b = r * 0.62;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = Math.max(1.2, 1.4 * sf);
+    ctx.beginPath();
+    ctx.moveTo(x - b - r * 0.25, y); ctx.lineTo(x - b, y);
+    ctx.moveTo(x + b, y); ctx.lineTo(x + b + r * 0.25, y);
+    ctx.stroke();
+    ctx.strokeRect(x - b - r * 1.05, y - r * 0.38, r * 0.8, r * 0.76);
+    ctx.strokeRect(x + b + r * 0.25, y - r * 0.38, r * 0.8, r * 0.76);
+    ctx.fillStyle = color;
+    ctx.fillRect(x - b, y - b, b * 2, b * 2);
+    ctx.strokeStyle = edge; ctx.lineWidth = 1;
+    ctx.strokeRect(x - b, y - b, b * 2, b * 2);
+  } else if (n.id === 'spider') {
+    const busy = spiderLive && liveShared && SPIDER_BUSY.includes(spiderLive.state) && motionOK();
+    const wig = busy ? Math.sin(now / 140) * 0.18 : 0;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = Math.max(1.4, 1.6 * sf);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (let side = -1; side <= 1; side += 2) {
+      for (let k = 0; k < 4; k++) {
+        const a0 = (-0.75 + k * 0.5 + (k % 2 ? wig : -wig)) * side;
+        const kx = x + side * r * 0.3, ky = y + (k - 1.5) * r * 0.2;
+        const mx = x + side * r * 0.8, my = ky + Math.sin(a0) * r * 0.25 - r * 0.18;
+        const ex = x + side * r * 1.18, ey = ky + (k - 1.5) * r * 0.32 + r * 0.12;
+        ctx.moveTo(kx, ky); ctx.quadraticCurveTo(mx, my, ex, ey);
+      }
+    }
+    ctx.stroke();
+    ctx.lineCap = 'butt';
+    ctx.fillStyle = color;
+    ctx.beginPath(); ctx.ellipse(x, y + r * 0.08, r * 0.42, r * 0.56, 0, 0, TAU); ctx.fill();
+    ctx.strokeStyle = edge; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = '#e7c35e';
+    ctx.beginPath(); ctx.arc(x - r * 0.15, y - r * 0.12, Math.max(1.2, r * 0.1), 0, TAU); ctx.arc(x + r * 0.15, y - r * 0.12, Math.max(1.2, r * 0.1), 0, TAU); ctx.fill();
+  } else {
+    const s = r * 0.8;
+    ctx.beginPath();
+    ctx.moveTo(x - s, y - s); ctx.lineTo(x - s * 0.3, y - s);
+    ctx.arc(x, y - s, s * 0.3, Math.PI, 0);
+    ctx.lineTo(x + s, y - s); ctx.lineTo(x + s, y + s); ctx.lineTo(x - s, y + s);
+    ctx.closePath();
+    ctx.fillStyle = color; ctx.fill();
+    ctx.strokeStyle = edge; ctx.lineWidth = 1; ctx.stroke();
+  }
+  ctx.lineJoin = 'miter';
+}
+
+// Rooms, tools and Spider: small glyphs instead of balloons, so the six desks stay first.
+function drawMarker(item, now, appear, lw, cx) {
+  const { d: n, q, sx, sy } = item;
+  const hidden = n.kind === 'tool' ? q[2] < 0 && q[0] * q[0] + q[1] * q[1] < 1 : q[2] < -0.04;
+  const selected = n.id === selectedId;
+  const hot = selected || n.id === hoverId || n.id === previewId;
+  const color = nodeColor(n);
+  const big = n.id === 'spider';
+  const r = Math.max(big ? 7.5 : 4.6, (big ? 10 : 5.8) * sf) * (hot ? 1.18 : 1);
+  ctx.globalAlpha = appear;
+  if (hidden) {
+    // On the far side: a dashed outline, like the desks
+    ctx.setLineDash([2 * sf, 3 * sf]);
+    ctx.strokeStyle = color;
+    ctx.globalAlpha = appear * (hot ? 0.85 : 0.42);
+    ctx.lineWidth = lw;
+    ctx.beginPath();
+    ctx.arc(sx, sy, Math.max(3.5, 4.2 * sf), 0, TAU);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.globalAlpha = 1;
+    return;
+  }
+  item.visible = true;
+  item.bx = sx; item.by = sy; item.br = r + 3 * sf;
+  if (PAL.glow) {
+    const g = ctx.createRadialGradient(sx, sy, r * 0.3, sx, sy, r * 2.7);
+    g.addColorStop(0, hexA(color, hot ? 0.5 : 0.3));
+    g.addColorStop(1, hexA(color, 0));
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(sx, sy, r * 2.7, 0, TAU);
+    ctx.fill();
+  }
+  if (n.id === 'spider' && motionOK()) {
+    // A change in Spider's state sends one ring out; waiting for you keeps a slow gold breath.
+    const k = livePulse ? (now - livePulse) / 900 : 1;
+    if (k < 1) {
+      ctx.strokeStyle = color;
+      ctx.globalAlpha = appear * (1 - k);
+      ctx.lineWidth = lw * 1.5;
+      ctx.beginPath();
+      ctx.arc(sx, sy, r + 4 + 24 * easeOut(k) * sf, 0, TAU);
+      ctx.stroke();
+      ctx.globalAlpha = appear;
+    }
+    if (spiderLive && liveShared && (spiderLive.state === 'waiting' || spiderLive.state === 'paused')) {
+      ctx.strokeStyle = PAL.accent;
+      ctx.globalAlpha = appear * (0.35 + 0.35 * Math.sin(now / 420));
+      ctx.lineWidth = lw * 1.4;
+      ctx.beginPath();
+      ctx.arc(sx, sy, r + 7 * sf, 0, TAU);
+      ctx.stroke();
+      ctx.globalAlpha = appear;
+    }
+  }
+  drawGlyph(n, sx, sy, r, color, now);
+  if (selected && lockPulse && motionOK()) {
+    const k = (now - lockPulse) / 650;
+    if (k < 1) {
+      ctx.strokeStyle = color;
+      ctx.globalAlpha = appear * (1 - k);
+      ctx.lineWidth = lw * 1.5;
+      ctx.beginPath();
+      ctx.arc(sx, sy, r + 4 + 18 * easeOut(k) * sf, 0, TAU);
+      ctx.stroke();
+      ctx.globalAlpha = appear;
+    }
+  }
+  if (hot) {
+    const rr = r + 6 * sf;
+    ctx.strokeStyle = selected ? PAL.accent : color;
+    ctx.lineWidth = lw * 1.3;
+    ctx.beginPath();
+    ctx.arc(sx, sy, rr, 0, TAU);
+    for (let k = 0; k < 4; k++) {
+      const ang = k * (TAU / 4) + TAU / 8;
+      ctx.moveTo(sx + Math.cos(ang) * rr, sy + Math.sin(ang) * rr);
+      ctx.lineTo(sx + Math.cos(ang) * (rr + 5 * sf), sy + Math.sin(ang) * (rr + 5 * sf));
+    }
+    ctx.stroke();
+  }
+  if (hot || (big && showLabels && S >= 420)) {
+    const right = sx >= cx - 10;
+    drawPlateLabel(n.name, sx, sy, r + (hot ? 14 : 8) * sf, right, hot);
+  }
+  ctx.globalAlpha = 1;
+}
+
+// Paths: every connection as a faint violet line, the hovered marker's brighter, the picked
+// marker's in gold. Hidden halves are dashed. When a marker is picked, a spark runs out along
+// its paths once: the motion follows the event.
+let pickedAt = 0;
+function drawPaths(now, cx, cy, R, lw) {
+  const sel = selectedId, hot = hoverId || previewId;
+  const showAll = prefs.layers.paths !== false;
+  const bins = { fB: [], fF: [], hB: [], hF: [], sB: [], sF: [] };
+  const sparks = [];
+  for (const e of EDGE_PTS) {
+    const A = NODE_BY_ID.get(e.a), B = NODE_BY_ID.get(e.b);
+    if (!nodeShown(A) || !nodeShown(B)) continue;
+    const isSel = !!sel && (e.a === sel || e.b === sel);
+    const isHot = !isSel && !!hot && (e.a === hot || e.b === hot);
+    if (!isSel && !isHot && !showAll) continue;
+    const back = isSel ? bins.sB : isHot ? bins.hB : bins.fB;
+    const front = isSel ? bins.sF : isHot ? bins.hF : bins.fF;
+    const qs = e.pts.map(project);
+    let prevHidden = false;
+    qs.forEach((q, i) => {
+      const hidden = q[2] < 0 && q[0] * q[0] + q[1] * q[1] < 1;
+      if (i) (hidden || prevHidden ? back : front).push(qs[i - 1], q);
+      prevHidden = hidden;
+    });
+    if (isSel) sparks.push(e.a === sel ? qs : qs.slice().reverse());
+  }
+  const run = (segs, style, width, dash) => {
+    if (!segs.length) return;
+    ctx.beginPath();
+    for (let i = 0; i < segs.length; i += 2) {
+      ctx.moveTo(cx + segs[i][0] * R, cy - segs[i][1] * R);
+      ctx.lineTo(cx + segs[i + 1][0] * R, cy - segs[i + 1][1] * R);
+    }
+    ctx.setLineDash(dash);
+    ctx.strokeStyle = style;
+    ctx.lineWidth = width;
+    ctx.stroke();
+  };
+  const dash = [2.5 * sf, 4 * sf];
+  const light = theme === 'light';
+  run(bins.fB, `rgba(${PAL.path}, ${light ? 0.16 : 0.13})`, lw * 0.9, dash);
+  run(bins.fF, `rgba(${PAL.path}, ${light ? 0.36 : 0.4})`, lw, []);
+  run(bins.hB, `rgba(${PAL.path}, 0.3)`, lw, dash);
+  run(bins.hF, `rgba(${PAL.path}, 0.85)`, lw * 1.35, []);
+  run(bins.sB, `rgba(${PAL.pathHot}, 0.42)`, lw * 1.2, dash);
+  run(bins.sF, `rgba(${PAL.pathHot}, 0.95)`, lw * 1.8, []);
+  ctx.setLineDash([]);
+  const k = (now - pickedAt) / 1100;
+  if (sparks.length && motionOK() && k >= 0 && k < 1) {
+    ctx.fillStyle = PAL.accent;
+    for (const qs of sparks) {
+      const q = qs[Math.min(qs.length - 1, Math.floor(easeOut(k) * qs.length))];
+      if (q[2] < 0 && q[0] * q[0] + q[1] * q[1] < 1) continue;
+      ctx.globalAlpha = 1 - k * 0.6;
+      ctx.beginPath();
+      ctx.arc(cx + q[0] * R, cy - q[1] * R, Math.max(2.2, 3 * sf), 0, TAU);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+}
+
+// The developer bay can draw extra things on the sphere: hit areas and a frame meter.
+const debugFlags = { hit: false, fps: false, freeze: false };
+let drawMs = 0, fps = 0, fpsCount = 0, fpsSince = 0;
+function drawDebug() {
+  if (debugFlags.hit) {
+    ctx.strokeStyle = 'rgba(255, 107, 107, 0.9)';
+    ctx.lineWidth = 1;
+    const pad = coarsePointer.matches ? 12 : 5;
+    projected.forEach((it) => {
+      if (!it.visible) return;
+      ctx.beginPath();
+      ctx.arc(it.bx, it.by, it.br + pad, 0, TAU);
+      ctx.stroke();
+    });
+  }
+  if (debugFlags.fps) {
+    const text = `${fps} fps · ${drawMs.toFixed(1)} ms · ${projected.filter((x) => x.visible).length}/${projected.length} markers`;
+    ctx.font = '600 12px ui-monospace, Consolas, monospace';
+    const w = ctx.measureText(text).width + 12;
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.72)';
+    ctx.fillRect(6, H - 26, w, 20);
+    ctx.fillStyle = '#b8f1ff';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, 12, H - 16);
+  }
+}
+
 function draw(now) {
   const cx = W / 2, cy = H / 2;
   const R = S * 0.3 * zoom;
@@ -609,7 +1029,16 @@ function draw(now) {
   strokeHalf(ORBIT, false, cx, cy, R);
   ctx.setLineDash([]);
 
-  // Atmosphere and body
+  // Violet haze, then the atmosphere and the body
+  if (PAL.glow) {
+    const haze = ctx.createRadialGradient(cx, cy, R * 0.9, cx, cy, R * 1.6);
+    haze.addColorStop(0, `rgba(${PAL.haze}, 0.16)`);
+    haze.addColorStop(1, `rgba(${PAL.haze}, 0)`);
+    ctx.fillStyle = haze;
+    ctx.beginPath();
+    ctx.arc(cx, cy, R * 1.6, 0, TAU);
+    ctx.fill();
+  }
   const atm = ctx.createRadialGradient(cx, cy, R * 0.97, cx, cy, R * 1.16);
   atm.addColorStop(0, `rgba(${PAL.atmo}, ${theme === 'light' ? 0.1 : 0.2})`);
   atm.addColorStop(1, `rgba(${PAL.atmo}, 0)`);
@@ -657,6 +1086,8 @@ function draw(now) {
   ctx.lineWidth = lw * 1.1;
   strokeHalf(RING, true, cx, cy, R);
 
+  drawPaths(now, cx, cy, R, lw);
+
   // Ticks and numerals on the graduated ring (they sweep in on first load)
   const tickCount = Math.floor(intro * TICKS.length);
   const numSize = Math.max(12, Math.round(13 * sf));
@@ -693,38 +1124,46 @@ function draw(now) {
   if (intro >= 1) {
     const dirY = sP >= 0 ? 1 : -1;
     const tip = open ? frontY + dirY * 3 * sf : cy + dirY * R * 1.42;
-    ctx.fillStyle = PAL.accent;
-    ctx.beginPath();
-    ctx.moveTo(cx, tip);
-    ctx.lineTo(cx - 6 * sf - 1, tip + dirY * (10 * sf + 2));
-    ctx.lineTo(cx + 6 * sf + 1, tip + dirY * (10 * sf + 2));
-    ctx.closePath();
-    ctx.fill();
     const ry = clamp(tip + dirY * (10 * sf + 4 + readSize * 0.62), readSize, H - readSize);
     const plateW = readSize * 2.5, plateH = readSize * 1.2;
-    ctx.fillStyle = PAL.plate;
-    ctx.fillRect(cx - plateW / 2, ry - plateH / 2, plateW, plateH);
-    drawDigitsCentered(String(readingDeg()).padStart(3, '0') + '°', cx, ry + 1, readSize, PAL.accent);
+    // Seen from below, the front of the ring rises behind the watch's LCD: the reading stays out
+    // there rather than showing through it, and comes back as the view tilts back.
+    const lcd = lcdRect(cx, cy);
+    const top = Math.min(tip, ry - plateH / 2), bottom = Math.max(tip, ry + plateH / 2);
+    if (bottom < lcd.y - 2 * sf || top > lcd.y + lcd.h + 2 * sf) {
+      ctx.fillStyle = PAL.accent;
+      ctx.beginPath();
+      ctx.moveTo(cx, tip);
+      ctx.lineTo(cx - 6 * sf - 1, tip + dirY * (10 * sf + 2));
+      ctx.lineTo(cx + 6 * sf + 1, tip + dirY * (10 * sf + 2));
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = PAL.plate;
+      ctx.fillRect(cx - plateW / 2, ry - plateH / 2, plateW, plateH);
+      drawDigitsCentered(String(readingDeg()).padStart(3, '0') + '°', cx, ry + 1, readSize, PAL.accent);
+    }
   }
 
   drawLcd(now, cx, cy);
 
-  // Desks: numbered balloons with leader lines, hidden ones dashed
+  // Markers: desks as numbered balloons with leader lines, the rest as glyphs; hidden ones dashed
   const balloonR = Math.max(11, 13.5 * sf);
   const keySize = Math.max(13, Math.round(16 * sf));
   const labelSize = Math.max(12, Math.round(14 * sf));
   const labelsOn = showLabels && S >= 420;
-  projected = NODES.map((d) => {
+  projected = NODES.filter(nodeShown).map((d) => {
     const q = project(d.p);
     return { d, q, sx: cx + q[0] * R, sy: cy - q[1] * R };
   }).sort((u, v) => u.q[2] - v.q[2]);
+  const stagger = 0.42 / Math.max(1, projected.length);
 
   projected.forEach((item, order) => {
     const { d, q, sx, sy } = item;
-    const color = deskColor[d.id];
-    const appear = introStart === null ? 1 : clamp((intro - 0.35 - order * 0.07) / 0.25, 0, 1);
+    const appear = introStart === null ? 1 : clamp((intro - 0.35 - order * stagger) / 0.25, 0, 1);
     item.visible = false;
     if (appear <= 0) return;
+    if (d.kind !== 'desk') { drawMarker(item, now, appear, lw, cx); return; }
+    const color = deskColor[d.id];
     const selected = d.id === selectedId;
     const isHome = d.id === prefs.home;
     const hot = selected || d.id === hoverId || d.id === previewId;
@@ -839,6 +1278,7 @@ function draw(now) {
   });
   ctx.globalAlpha = 1;
   drawHands(cx, cy);
+  if (debugFlags.hit || debugFlags.fps) drawDebug();
 }
 
 // ------------------------------------------------------------------ the watch: local time, stopwatch and countdown in the dial square
@@ -1807,8 +2247,8 @@ window.addEventListener('storage', (e) => {
 function drawDialFace(cx, cy) {
   const fr = S * 0.5;
   const face = ctx.createRadialGradient(cx, cy - fr * 0.25, fr * 0.1, cx, cy, fr);
-  if (theme === 'light') { face.addColorStop(0, 'rgba(255, 255, 255, 0.96)'); face.addColorStop(1, 'rgba(225, 233, 243, 0.98)'); }
-  else { face.addColorStop(0, 'rgba(22, 55, 89, 0.6)'); face.addColorStop(1, 'rgba(6, 19, 33, 0.92)'); }
+  face.addColorStop(0, PAL.face[0]);
+  face.addColorStop(1, PAL.face[1]);
   ctx.fillStyle = face;
   ctx.beginPath();
   ctx.arc(cx, cy, fr, 0, TAU);
@@ -1907,13 +2347,14 @@ function drawFixedText(text, left, y, size, color) {
 }
 
 // The digital display sits between twelve o'clock and the sphere.
+// Where the watch's LCD sits on the dial; the heading reading keeps out of it.
+const lcdRect = (cx, cy) => ({ x: cx - S * 0.21, y: cy - S * 0.44, w: S * 0.42, h: S * 0.135 });
 function drawLcd(now, cx, cy) {
   const lines = watchLines();
-  const w = S * 0.42, h = S * 0.135;
-  const x = cx - w / 2, y = cy - S * 0.44;
+  const { x, y, w, h } = lcdRect(cx, cy);
   const done = watch.mode === 'timer' && watch.tm.done;
   const flash = done && motionOK() && Math.floor(now / 500) % 2 === 0;
-  ctx.fillStyle = theme === 'light' ? 'rgba(255, 255, 255, 0.97)' : 'rgba(4, 15, 27, 0.92)';
+  ctx.fillStyle = PAL.lcd;
   ctx.strokeStyle = done ? PAL.accent : ink(0.34);
   ctx.lineWidth = Math.max(1, (done ? 1.8 : 1.1) * sf);
   const r = Math.max(4, S * 0.016);
@@ -1924,7 +2365,7 @@ function drawLcd(now, cx, cy) {
   const mainSize = clamp(Math.round(S * 0.066), 12, 46);
   const subSize = clamp(Math.round(S * 0.032), 9, 20);
   const mainY = y + h * 0.4, subY = y + h * 0.79;
-  const mainInk = flash ? PAL.accent : (theme === 'light' ? '#12355b' : '#e8eff4');
+  const mainInk = flash ? PAL.accent : PAL.lcdInk;
   const available = w - r * 2;
   const mainFont = `700 ${mainSize}px "Big Shoulders Display", "Arial Narrow", sans-serif`;
   const periodFont = `700 ${Math.round(mainSize * 0.5)}px "Atkinson Hyperlegible", system-ui, sans-serif`;
@@ -2007,8 +2448,8 @@ function drawHands(cx, cy) {
   const aH = (hr / 12) * TAU, aM = (min / 60) * TAU, aS = (sec / 60) * TAU;
   watchAngles = { hourDeg: aH / DEG, minuteDeg: aM / DEG, secondDeg: aS / DEG };
   const light = theme === 'light';
-  const fill = light ? '#12355b' : '#eef3f7';
-  const edge = light ? '#ffffff' : '#0b1f33';
+  const fill = light ? '#12355b' : '#eef3ff';
+  const edge = light ? '#ffffff' : '#070b1d';
   ctx.save();
   ctx.shadowColor = light ? 'rgba(18, 53, 91, 0.28)' : 'rgba(0, 0, 0, 0.5)';
   ctx.shadowBlur = 6 * sf;
@@ -2059,7 +2500,7 @@ function wake() {
 }
 
 function driftAllowed() {
-  return motionOK() && !selectedId && !spin.on && !drag && !pinch && !camGoal && !pirouette && !decide;
+  return motionOK() && !debugFlags.freeze && !selectedId && !spin.on && !drag && !pinch && !camGoal && !pirouette && !decide;
 }
 
 let lastDraw = 0, lastInput = 0;
@@ -2139,26 +2580,34 @@ function frame(now) {
   cY = Math.cos(yaw); sY = Math.sin(yaw); cP = Math.cos(pitch); sP = Math.sin(pitch);
   if (spin.on) renderSpin(false);
   if ((animating || dirty) && !saving) {
+    const t0 = performance.now();
     draw(now);
+    drawMs = drawMs * 0.9 + (performance.now() - t0) * 0.1;
+    fpsCount += 1;
+    if (now - fpsSince >= 1000) { fps = fpsCount; fpsCount = 0; fpsSince = now; }
     lastDraw = now;
     dirty = false;
   }
   if (animating && !rafId) rafId = requestAnimationFrame(frame);
 }
 
-// ------------------------------------------------------------------ selection, lock card and the desk list
-function glideTo(d) {
-  const goalYaw = d.lon * DEG;
+// ------------------------------------------------------------------ selection, the picked-marker card and the desk list
+function glideTo(n) {
+  const v = n.p || P(n.lat, n.lon);
+  const goalYaw = Math.atan2(v[0], v[2]);
   // shortest way around
   let delta = (goalYaw - yaw) % TAU;
   if (delta > Math.PI) delta -= TAU;
   if (delta < -Math.PI) delta += TAU;
-  camGoal = { yaw: yaw + delta, pitch: clamp(d.lat * DEG * 0.8, -0.9, 1.05) };
+  // Desks hang their balloon beside the marker; other markers stop a little above the hub, clear of the hands.
+  const lat = Math.asin(clamp(v[1] / vlen(v), -1, 1));
+  camGoal = { yaw: yaw + delta, pitch: clamp(n.kind === 'desk' ? lat * 0.8 : lat - 0.3, -0.9, 1.05) };
   velYaw = 0; velPitch = 0;
 }
 
+const hashFor = (n) => (n.kind === 'desk' ? n.id : `node-${n.id}`);
 function deskLink(d) {
-  return `${location.origin}${location.pathname}#${d.id}`;
+  return `${location.origin}${location.pathname}#${hashFor(d)}`;
 }
 
 function copyLink(d) {
@@ -2167,7 +2616,7 @@ function copyLink(d) {
 }
 
 function noteOpened(id) {
-  if (!DESK_BY_ID.has(id)) return;
+  if (!NODE_BY_ID.has(id)) return;
   prefs.opened[id] = Date.now();
   save(PREFS_KEY, prefs);
   renderOpened();   // a desk opened in a new tab shows "Opened just now" here right away
@@ -2204,35 +2653,212 @@ function renderHome() {
   });
 }
 
-function renderLockCard() {
+// --- what each marker is, where it goes, what happens, and where that information comes from
+const agoShort = (ts) => {
+  const s = Math.max(0, Math.round((Date.now() - ts) / 1000));
+  return s < 60 ? `${s} s ago` : ago(ts);
+};
+const urlOf = (n) => new URL(n.url, location.href);
+function spiderStateKey() {
+  if ((linked || liveSample) && spiderLive && liveShared) return spiderLive.state;
+  if (linked) return 'linked';
+  return bridgeChecking ? 'checking' : 'off';
+}
+function spiderWord() {
+  if ((linked || liveSample) && spiderLive && liveShared) return LIVE_WORDS[spiderLive.state] + (spiderLive.step ? `, step ${spiderLive.step}` : '');
+  if (linked) return 'Linked';
+  if (bridgeChecking) return 'Checking';
+  return phoneLike.matches ? 'Desktop only' : 'Not in this browser';
+}
+function nodeStatus(n) {
+  if (n.kind === 'tool') return { level: 'works', word: 'Works', why: 'It runs right here, even offline.' };
+  if (n.id === 'spider') {
+    if (liveSample) return { level: 'works', word: 'Sample', why: 'Showing a sample state from the developer bay, not from Spider.' };
+    if (linked && liveShared === false) return { level: 'setup', word: 'Linked', why: 'Linked, but Spider isn’t sharing what it’s doing. Turn on Settings → Connected apps → Show what Spider is doing on the SPHERE website.' };
+    if (linked && liveShared === null) return { level: 'works', word: 'Linked', why: `Linked. This Spider${spiderVersion ? ` (${spiderVersion})` : ''} shares the spin; Spider 5.1 or newer can also show what it’s doing.` };
+    if (linked && !spiderLive) return { level: 'works', word: 'Linked', why: 'Linked and sharing. Spider hasn’t said what it’s doing yet.' };
+    if (linked) return { level: 'works', word: 'Linked', why: `${spiderWord()}${spiderLive.route ? `. The next step goes to ${LIVE_ROUTE_WORDS[spiderLive.route]}` : ''}.` };
+    if (phoneLike.matches) return { level: 'missing', word: 'Not here', why: 'Spider is a desktop extension for Chrome or Edge, so there’s nothing to set up on a phone.' };
+    if (bridgeChecking) return { level: 'setup', word: 'Checking', why: 'Looking for Spider in this browser.' };
+    return { level: 'setup', word: 'Setup step', why: 'Spider isn’t answering in this browser. Load Spider in desktop Chrome or Edge, then press Check again.' };
+  }
+  if (n.id === 'millennium') return { level: 'missing', word: 'In Spider', why: 'The MILLENNIUM board is a page inside Spider. Websites can’t open extension pages: open it from Spider’s side panel.' };
+  if (navigator.onLine === false) return { level: 'offline', word: 'Offline', why: n.route === 'hq' ? 'Cloud HQ opens once you’re back online.' : 'This needs a connection. The watch keeps working.' };
+  if (n.route === 'hq') return { level: 'works', word: 'Works', why: 'Cloud HQ asks for your ChatGPT sign-in first.' };
+  if (n.route === 'away') return { level: 'works', word: 'Works', why: 'That host decides who can come in.' };
+  return { level: 'works', word: 'Works', why: 'A page on this site.' };
+}
+function routeText(n) {
+  if (n.route === 'here') return 'Runs right here, on this device. Nothing is sent anywhere.';
+  if (n.route === 'spider') return n.id === 'spider' ? 'Talks to the Spider extension in this browser. Nothing leaves this browser.' : 'Lives inside Spider on your PC. This page only links to a description of it.';
+  if (n.kind === 'desk') return `Opens ${n.name} in Cloud HQ (${urlOf(n).host}), which asks for your ChatGPT sign-in first.`;
+  if (n.route === 'hq') return `Opens ${urlOf(n).pathname} on this site, which passes you on to the Cloud HQ sign-in.`;
+  if (n.route === 'away') return `Opens ${urlOf(n).host}, a separate site that decides who can come in.`;
+  return `Opens ${urlOf(n).pathname} on this site.`;
+}
+function sourceText(n) {
+  const set = `Link set on this page (Rev ${REVISION}).`;
+  if (n.kind === 'desk') return `${set} Cloud HQ checks your sign-in; this page can’t see whether you’re signed in.`;
+  if (n.kind === 'room') return n.route === 'away' ? `${set} This page doesn’t check whether that host is up.` : set;
+  if (n.id === 'spin') return spin.at ? `Spin record last changed by ${spin.by || 'SPHERE'} ${ago(spin.at)}, kept in this browser${linked ? ' and in Spider' : ''}.` : 'No spin yet. Spin settings stay in this browser.';
+  if (n.id === 'decide') return 'Picks at random, on this device.';
+  if (n.id === 'finder') return 'Searches this page’s desks, rooms and commands. Nothing is sent.';
+  if (n.kind === 'tool') return 'This device’s clock. A reload or a locked phone doesn’t lose a running time.';
+  if (n.id === 'spider') {
+    if (liveSample) return 'Sample state from the developer bay. Spider didn’t say this.';
+    if (!linked) return `No answer from Spider in this browser${bridgeCheckedAt ? ` (checked ${agoShort(bridgeCheckedAt)})` : ''}.`;
+    const live = spiderLive && liveShared ? ` It said “${spiderWord()}” ${agoShort(spiderLive.at)}.` : '';
+    return `Spider${spiderVersion ? ` ${spiderVersion}` : ''} answered ${agoShort(spiderSeenAt)}, in this browser.${live}`;
+  }
+  return 'Spider keeps the MILLENNIUM board on your PC. This page has no copy of it.';
+}
+function revealDial() {
+  const r = $('#dial').getBoundingClientRect();
+  if (r.top < 0 || r.bottom > window.innerHeight) $('#dial').scrollIntoView({ behavior: motionOK() ? 'smooth' : 'auto', block: 'center' });
+}
+function openTab(id, inner) {
+  const tab = document.getElementById(id);
+  if (!tab) return;
+  tab.open = true;
+  if (inner) { const d = $(inner, tab); if (d) d.open = true; }
+  tab.scrollIntoView({ behavior: motionOK() ? 'smooth' : 'auto', block: 'start' });
+  $('summary', tab)?.focus({ preventScroll: true });
+}
+// The one thing each marker does: a working action, a setup step, or nothing (its card explains).
+function nodeAction(n) {
+  if (n.kind === 'desk') return { label: `Open ${n.name}`, href: n.url };
+  if (n.kind === 'room') return { label: n.route === 'hq' ? 'Continue to sign-in' : `Open ${n.name}`, href: n.url };
+  switch (n.id) {
+    case 'watch': return { label: 'Show the time', run: () => { setWatchMode('time'); revealDial(); } };
+    case 'stopwatch': return { label: watch.sw.running ? 'Show the stopwatch' : 'Use the stopwatch', run: () => { setWatchMode('stopwatch'); revealDial(); } };
+    case 'timer': return { label: watch.tm.running ? 'Show the timer' : 'Use the timer', run: () => { setWatchMode('timer'); revealDial(); } };
+    case 'focus': return { label: 'Ready a focus timer', run: () => { setWatchMode('timer'); if (watch.tm.running) toast('A timer is already running.'); else setTimerLength(25 * MIN, 'Focus'); revealDial(); } };
+    case 'spin': return { label: spin.on ? 'Stop the spin' : 'Spin', run: toggleSpin };
+    case 'decide': return { label: 'Let it decide', run: letSphereDecide };
+    case 'finder': return { label: 'Open the finder', run: openFinder };
+    case 'spider':
+      if (linked) return { label: 'Spider link details', run: () => openTab('tab-spider') };
+      return phoneLike.matches ? null : { label: 'How to link Spider', run: () => openTab('tab-spider', '.howto') };
+    default: return { label: 'Read about it', href: n.url };
+  }
+}
+function activateNode(n) {
+  if (!n) return;
+  const act = nodeAction(n);
+  if (!act) { toast(nodeStatus(n).why, 4200); return; }
+  if (act.run) { act.run(); return; }
+  if (navigator.onLine === false && n.route !== 'here') {
+    toast(n.route === 'hq' ? 'You’re offline. Cloud HQ opens once you’re back online.' : 'You’re offline. That page opens once you’re back online.', 4500);
+    return;
+  }
+  noteOpened(n.id);
+  window.location.assign(act.href);
+}
+const kindTag = (n) => (n.kind === 'desk' ? `Desk ${n.key}` : n.id === 'millennium' ? 'In Spider' : KIND_NAMES[n.kind]);
+const cssColor = (n) => (n.kind === 'desk' ? `var(--t${n.key})` : n.kind === 'room' ? (n.route === 'away' ? 'var(--k-away)' : 'var(--k-room)')
+  : n.kind === 'tool' ? 'var(--k-tool)' : n.id === 'spider' ? `var(--st-${spiderStateKey()})` : 'var(--k-block)');
+function actionEl(act, cls) {
+  const el = document.createElement(act.href ? 'a' : 'button');
+  el.className = cls;
+  if (act.href) el.href = act.href; else { el.type = 'button'; el.addEventListener('click', act.run); }
+  el.textContent = act.label;
+  return el;
+}
+function glyphEl(n) {
+  const g = document.createElement('span');
+  g.className = n.kind === 'desk' ? 'balloon' : 'node-glyph';
+  g.setAttribute('aria-hidden', 'true');
+  g.dataset.kind = n.kind === 'spider' ? n.id : n.kind;
+  if (n.route) g.dataset.route = n.route;
+  if (n.kind === 'desk') g.textContent = n.key;
+  return g;
+}
+function chipFor(n) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'chip chip-node';
+  b.dataset.node = n.id;
+  b.style.setProperty('--tc', cssColor(n));
+  b.append(glyphEl(n), document.createTextNode(n.name));
+  b.addEventListener('click', () => selectNode(n.id, { source: 'chip' }));
+  return b;
+}
+
+// The card for the picked marker: desks keep their Rev E card, everything else gets the same shape.
+function renderLockCard() { renderInspector(); }
+const overviewSource = () => `This page, Rev ${REVISION}. Spider: ${spiderWord().toLowerCase()}.`;
+function renderInspector() {
   const card = $('#lock-card');
   card.replaceChildren();
-  const d = DESK_BY_ID.get(selectedId);
-  if (!d) {
+  const n = NODE_BY_ID.get(selectedId);
+  const kindEl = $('#insp-kind'), serialEl = $('#insp-serial'), statusEl = $('#insp-status');
+  const links = $('#insp-links');
+  links.replaceChildren();
+  $('#inspector').dataset.kind = n ? n.kind : 'none';
+  if (!n) {
     card.classList.remove('is-locked');
     card.style.removeProperty('--tc');
+    delete card.dataset.kind;
+    kindEl.textContent = 'Overview';
+    serialEl.textContent = 'SPH-00';
+    statusEl.dataset.level = 'info';
+    statusEl.textContent = `${NODES.filter(nodeShown).length} markers`;
     const p = document.createElement('p');
     p.className = 'lock-empty';
     p.textContent = coarsePointer.matches
-      ? 'Tap a numbered marker to pick a desk.'
-      : 'Click a numbered marker, or press 1 to 6, to pick a desk.';
+      ? 'Tap a marker to pick it: a numbered desk, a room, a tool or Spider.'
+      : 'Click a marker, press 1 to 6 for a desk, or [\u00a0and\u00a0] to step through every marker.';
     card.append(p);
+    $('#insp-route').textContent = 'Pick a marker to see where it goes before you use it.';
+    $('#insp-source').textContent = overviewSource();
+    const title = document.createElement('p');
+    title.className = 'insp-links-title';
+    title.textContent = 'Start with';
+    const row = document.createElement('div');
+    row.className = 'chip-row';
+    [NODE_BY_ID.get(prefs.home) || NODE_BY_ID.get('tasks'), NODE_BY_ID.get('spider'), NODE_BY_ID.get('updates')].forEach((x) => row.append(chipFor(x)));
+    links.append(title, row);
     return;
   }
+  const st = nodeStatus(n);
+  kindEl.textContent = kindTag(n);
+  serialEl.textContent = n.serial;
+  statusEl.dataset.level = st.level;
+  statusEl.textContent = st.word;
   card.classList.add('is-locked');
-  card.style.setProperty('--tc', `var(--t${d.key})`);
-  const balloon = document.createElement('span');
-  balloon.className = 'balloon';
-  balloon.setAttribute('aria-hidden', 'true');
-  balloon.textContent = d.key;
+  card.dataset.kind = n.kind;
+  card.style.setProperty('--tc', cssColor(n));
+  const route = document.createElement('span');
+  route.className = 'route-tag';
+  route.dataset.route = n.route;
+  route.textContent = ROUTE_NAMES[n.route];
+  $('#insp-route').replaceChildren(route, document.createTextNode(` ${routeText(n)}`));
+  $('#insp-source').textContent = sourceText(n);
+  const near = [...ADJ.get(n.id)].map((id) => NODE_BY_ID.get(id));
+  if (near.length) {
+    const title = document.createElement('p');
+    title.className = 'insp-links-title';
+    title.textContent = 'Connected to';
+    const row = document.createElement('div');
+    row.className = 'chip-row';
+    near.forEach((x) => row.append(chipFor(x)));
+    links.append(title, row);
+  }
   const text = document.createElement('div');
   text.className = 'lock-text';
   const h = document.createElement('h3');
-  h.textContent = d.name;
+  h.textContent = n.name;
   const p = document.createElement('p');
-  p.textContent = d.use;
+  p.textContent = n.use;
   text.append(h, p);
-  const ts = prefs.opened[d.id];
+  if (n.kind !== 'desk') {
+    const why = document.createElement('p');
+    why.className = 'lock-why';
+    why.dataset.level = st.level;
+    why.textContent = st.why;
+    text.append(why);
+  }
+  const ts = prefs.opened[n.id];
   if (ts) {
     const when = document.createElement('p');
     when.className = 'lock-when';
@@ -2241,39 +2867,39 @@ function renderLockCard() {
   }
   const actions = document.createElement('div');
   actions.className = 'lock-actions';
-  const open = document.createElement('a');
-  open.className = 'btn btn-quiet btn-open';
-  open.href = d.url;
-  open.textContent = `Open ${d.name}`;
-  actions.append(open);
-  if (d.sub) {
+  const act = nodeAction(n);
+  if (act) actions.append(actionEl(act, 'btn btn-quiet btn-open'));
+  if (n.sub) {
     const sub = document.createElement('a');
     sub.className = 'link-plain';
-    sub.href = d.sub.url;
-    sub.textContent = d.sub.label;
+    sub.href = n.sub.url;
+    sub.textContent = n.sub.label;
     actions.append(sub);
   }
   const small = document.createElement('div');
   small.className = 'lock-small';
-  const home = document.createElement('button');
-  home.type = 'button';
-  home.className = 'btn btn-text';
-  home.setAttribute('aria-pressed', String(prefs.home === d.id));
-  home.textContent = prefs.home === d.id ? 'Home desk' : 'Make home desk';
-  home.addEventListener('click', () => setHome(d.id));
+  if (n.kind === 'desk') {
+    const home = document.createElement('button');
+    home.type = 'button';
+    home.className = 'btn btn-text';
+    home.setAttribute('aria-pressed', String(prefs.home === n.id));
+    home.textContent = prefs.home === n.id ? 'Home desk' : 'Make home desk';
+    home.addEventListener('click', () => setHome(n.id));
+    small.append(home);
+  }
   const copy = document.createElement('button');
   copy.type = 'button';
   copy.className = 'btn btn-text';
   copy.textContent = canShare() ? 'Share link' : 'Copy link';
-  copy.addEventListener('click', () => copyLink(d));
+  copy.addEventListener('click', () => copyLink(n));
   const clear = document.createElement('button');
   clear.type = 'button';
   clear.className = 'btn btn-text';
   clear.textContent = 'Clear';
   clear.addEventListener('click', () => { selectDesk(null); canvas.focus({ preventScroll: true }); });
-  small.append(home, copy, clear);
+  small.append(copy, clear);
   actions.append(small);
-  card.append(balloon, text, actions);
+  card.append(glyphEl(n), text, actions);
 }
 
 function renderRows() {
@@ -2286,37 +2912,69 @@ function setHash(id) {
   } catch (e) { /* sandboxed frame */ }
 }
 
-function selectDesk(id, opts = {}) {
-  const d = DESK_BY_ID.get(id) || null;
+function inspectorInView() {
+  const r = $('#inspector').getBoundingClientRect();
+  return r.top < window.innerHeight - 48 && r.bottom > 72;
+}
+function showInspector() {
+  $('#inspector').scrollIntoView({ behavior: motionOK() ? 'smooth' : 'auto', block: 'nearest' });
+  $('#inspector').focus({ preventScroll: true });
+}
+
+function selectNode(id, opts = {}) {
+  const n = NODE_BY_ID.get(id) || null;
   const keepsHash = opts.source === 'hash' || opts.source === 'return' || opts.source === 'api';
-  if (d && opts.source !== 'return' && opts.source !== 'api' && opts.source !== 'quiet') $('#tab-desks').open = true;
-  if (!d) {
+  if (!n) {
     selectedId = null;
     camGoal = null;
-    renderLockCard();
+    renderInspector();
     renderRows();
-    if (!keepsHash && DESK_BY_ID.has(location.hash.slice(1))) setHash(null);
-    if (opts.source !== 'quiet') announce('No desk picked.');
+    renderAtlasState();
+    const h = location.hash.slice(1);
+    if (!keepsHash && (DESK_BY_ID.has(h) || /^node-/.test(h))) setHash(null);
+    if (opts.source !== 'quiet') announce('Nothing picked.');
     wake();
     return null;
   }
-  const changed = selectedId !== d.id;
-  selectedId = d.id;
-  if (!spin.on && opts.glide !== false) glideTo(d);
-  if (changed) lockPulse = performance.now();
-  renderLockCard();
+  if (!nodeShown(n)) { prefs.layers[LAYER_OF[n.kind]] = true; renderLayers(); }
+  const changed = selectedId !== n.id;
+  selectedId = n.id;
+  if (!spin.on && opts.glide !== false) glideTo(n);
+  if (changed) { lockPulse = performance.now(); pickedAt = lockPulse; }
+  renderInspector();
   renderRows();
-  if (!keepsHash) setHash(d.id);
-  if (opts.announce !== false) announce(`${d.name} picked. ${d.use} Press Enter on the sphere, or use Open ${d.name}, to go there.`);
-  prefs.last = d.id;
-  if (!prefs.seen.includes(d.id)) prefs.seen.push(d.id);
-  if (!prefs.orbitDone && prefs.seen.length === DESKS.length) {
-    prefs.orbitDone = true;
-    setTimeout(() => toast('Orbit complete. You’ve visited all six desks.', 3600), 500);
+  renderAtlasState();
+  if (!keepsHash) setHash(hashFor(n));
+  if (opts.announce !== false) {
+    const act = nodeAction(n);
+    announce(n.kind === 'desk'
+      ? `${n.name} picked. ${n.use} Press Enter on the sphere, or use Open ${n.name}, to go there.`
+      : `${n.name} picked. ${n.use} ${nodeStatus(n).why}${act ? ` Press Enter on the sphere, or use ${act.label}.` : ''}`);
+  }
+  if (n.kind === 'desk') {
+    prefs.last = n.id;
+    if (!prefs.seen.includes(n.id)) prefs.seen.push(n.id);
+    if (!prefs.orbitDone && prefs.seen.length === DESKS.length) {
+      prefs.orbitDone = true;
+      setTimeout(() => toast('Orbit complete. You’ve visited all six desks.', 3600), 500);
+    }
   }
   save(PREFS_KEY, prefs);
+  // On a phone the card sits below the watch: offer a way to it.
+  if (changed && (opts.source === 'pointer' || opts.source === 'key') && !inspectorInView()) {
+    toast(`${n.name} picked.`, 3200, { label: 'Details', run: showInspector });
+  }
   wake();
-  return d;
+  return n;
+}
+function selectDesk(id, opts = {}) { return selectNode(DESK_BY_ID.has(id) ? id : null, opts); }
+
+// [ and ] step through every marker on the sphere: desks in key order, then rooms, tools and Spider.
+function stepNode(dir) {
+  const list = NODES.filter(nodeShown);
+  const i = list.findIndex((n) => n.id === selectedId);
+  const next = i < 0 ? (dir > 0 ? list[0] : list[list.length - 1]) : list[(i + dir + list.length) % list.length];
+  selectNode(next.id, { source: 'key' });
 }
 
 function recenter() {
@@ -2332,9 +2990,147 @@ function recenter() {
 
 function openDesk(d) {
   if (!d) return;
+  d = NODE_BY_ID.get(d.id) || d;   // the finder hands over plain desk records
+  if (d.kind !== 'desk') { activateNode(d); return; }
   noteOpened(d.id);
   window.location.assign(d.url);
 }
+
+// ------------------------------------------------------------------ everything on the sphere: one card per marker
+const ATLAS_GROUPS = [
+  ['desk', 'Desks', 'Numbered balloons. Keys 1 to 6. They open in Cloud HQ.'],
+  ['room', 'Rooms and pages', 'Violet diamonds: pages on this site, and hollow ones for sister sites on their own hosts.'],
+  ['tool', 'Tools on this page', 'Cyan satellites on the orbit. They run right here.'],
+  ['spider', 'Spider', 'The optional extension on your PC, and what lives inside it.'],
+];
+function renderAtlas() {
+  const host = $('#atlas-groups');
+  if (!host) return;
+  host.replaceChildren();
+  ATLAS_GROUPS.forEach(([kind, title, blurb]) => {
+    const sec = document.createElement('section');
+    sec.className = 'atlas-group';
+    sec.dataset.kind = kind;
+    const head = document.createElement('div');
+    head.className = 'atlas-head';
+    const h = document.createElement('h3');
+    h.textContent = title;
+    const p = document.createElement('p');
+    p.textContent = blurb;
+    head.append(h, p);
+    const grid = document.createElement('div');
+    grid.className = 'atlas-grid';
+    NODES.filter((n) => n.kind === kind).forEach((n) => {
+      const card = document.createElement('article');
+      card.className = 'node-card';
+      card.dataset.node = n.id;
+      card.dataset.kind = n.kind;
+      card.style.setProperty('--tc', cssColor(n));
+      const top = document.createElement('div');
+      top.className = 'nc-head';
+      const k = document.createElement('span');
+      k.className = 'nc-kind';
+      k.textContent = kindTag(n);
+      const serial = document.createElement('span');
+      serial.className = 'serial';
+      serial.textContent = n.serial;
+      top.append(glyphEl(n), k, serial);
+      const name = document.createElement('h4');
+      name.className = 'nc-name';
+      const pick = document.createElement('button');
+      pick.type = 'button';
+      pick.className = 'nc-pick';
+      pick.textContent = n.name;
+      pick.title = 'Find it on the sphere';
+      pick.addEventListener('click', () => {
+        selectNode(n.id, { source: 'atlas' });
+        const wide = getComputedStyle($('.hero-grid')).gridTemplateColumns.split(' ').length > 1;
+        (wide ? $('.hero-grid') : $('#inspector')).scrollIntoView({ behavior: motionOK() ? 'smooth' : 'auto', block: 'start' });
+      });
+      name.append(pick);
+      const use = document.createElement('p');
+      use.className = 'nc-use';
+      use.textContent = n.use;
+      const tags = document.createElement('div');
+      tags.className = 'nc-tags';
+      const route = document.createElement('span');
+      route.className = 'route-tag';
+      route.dataset.route = n.route;
+      route.textContent = ROUTE_NAMES[n.route];
+      route.title = routeText(n);
+      const status = document.createElement('span');
+      status.className = 'status-tag';
+      tags.append(route, status);
+      const when = document.createElement('p');
+      when.className = 'nc-when';
+      when.dataset.opened = n.id;
+      when.hidden = true;
+      const acts = document.createElement('div');
+      acts.className = 'nc-actions';
+      card.append(top, name, use, tags, when, acts);
+      previewOn(card, n.id);
+      grid.append(card);
+    });
+    sec.append(head, grid);
+    host.append(sec);
+  });
+  renderAtlasState();
+  renderOpened();
+}
+// Status, action and the picked card, kept current as things change.
+function renderAtlasState() {
+  $$('.node-card').forEach((card) => {
+    const n = NODE_BY_ID.get(card.dataset.node);
+    const st = nodeStatus(n);
+    const tag = $('.status-tag', card);
+    tag.dataset.level = st.level;
+    tag.textContent = st.word;
+    tag.title = st.why;
+    card.classList.toggle('is-picked', n.id === selectedId);
+    card.classList.toggle('is-off', !nodeShown(n));
+    if (n.id === 'spider') card.style.setProperty('--tc', cssColor(n));
+    const act = nodeAction(n);
+    const acts = $('.nc-actions', card);
+    const cur = acts.firstElementChild;
+    const want = act ? `${act.href ? 'a' : 'b'}:${act.label}` : '';
+    if ((cur ? cur.dataset.sig : '') !== want) {
+      acts.replaceChildren();
+      if (act) {
+        const el = actionEl(act, 'btn btn-quiet nc-go');
+        el.dataset.sig = want;
+        acts.append(el);
+      } else {
+        const why = document.createElement('p');
+        why.className = 'nc-why';
+        why.textContent = st.why;
+        acts.append(why);
+      }
+    }
+  });
+}
+
+// ------------------------------------------------------------------ layers: what the sphere shows (desks always)
+function renderLayers() {
+  $$('[data-layer]').forEach((b) => b.setAttribute('aria-pressed', String(prefs.layers[b.dataset.layer] !== false)));
+  $$('[data-layer-count]').forEach((el) => { el.textContent = String(NODES.filter((n) => LAYER_OF[n.kind] === el.dataset.layerCount).length); });
+}
+function setLayer(layer, on) {
+  if (!(layer in LAYER_DEFAULTS)) return;
+  prefs.layers[layer] = on;
+  save(PREFS_KEY, prefs);
+  renderLayers();
+  const n = NODE_BY_ID.get(selectedId);
+  if (n && !nodeShown(n)) selectNode(null, { source: 'quiet' });
+  renderInspector();
+  renderAtlasState();
+  wake();
+}
+$$('[data-layer]').forEach((b) => b.addEventListener('click', () => {
+  const layer = b.dataset.layer;
+  setLayer(layer, prefs.layers[layer] === false);
+  const names = { rooms: 'Rooms', tools: 'Tools', spider: 'Spider', paths: 'Paths' };
+  announce(`${names[layer]} ${prefs.layers[layer] ? 'shown' : 'hidden'} on the sphere.`);
+}));
 
 // Let the sphere decide: a fast spin that slows down and lands on a random desk
 function letSphereDecide() {
@@ -2361,16 +3157,16 @@ function letSphereDecide() {
   wake();
 }
 
-// Desk list rows light up their marker on the sphere
-$$('tr[data-desk]').forEach((tr) => {
-  const id = tr.dataset.desk;
+// Desk list rows and atlas cards light up their marker on the sphere
+function previewOn(el, id) {
   const on = () => { previewId = id; wake(); };
   const off = () => { if (previewId === id) { previewId = null; wake(); } };
-  tr.addEventListener('pointerenter', on);
-  tr.addEventListener('pointerleave', off);
-  tr.addEventListener('focusin', on);
-  tr.addEventListener('focusout', off);
-});
+  el.addEventListener('pointerenter', on);
+  el.addEventListener('pointerleave', off);
+  el.addEventListener('focusin', on);
+  el.addEventListener('focusout', off);
+}
+$$('tr[data-desk]').forEach((tr) => previewOn(tr, tr.dataset.desk));
 
 // Remember when each desk was last opened from this page (this browser only)
 function onLinkUse(e) {
@@ -2481,7 +3277,7 @@ function endPointer(e) {
     velYaw = 0; velPitch = 0;
     const { x, y } = canvasPoint(e);
     const hit = hitTest(x, y);
-    if (hit) selectDesk(hit.id, { source: 'pointer' });
+    if (hit) selectNode(hit.id, { source: 'pointer' });
     else if (selectedId) selectDesk(null);
   }
   wake();
@@ -2513,7 +3309,7 @@ canvas.addEventListener('keydown', (e) => {
   else if (e.key === 'ArrowDown') { camGoal = null; pitch = clamp(pitch + step, -1.1, 1.25); }
   else if (e.key === '+' || e.key === '=') zoom = clamp(zoom * 1.1, 0.8, 1.5);
   else if (e.key === '-' || e.key === '_') zoom = clamp(zoom / 1.1, 0.8, 1.5);
-  else if (e.key === 'Enter') { if (selectedId) openDesk(DESK_BY_ID.get(selectedId)); }
+  else if (e.key === 'Enter') { if (selectedId) activateNode(NODE_BY_ID.get(selectedId)); }
   else if (e.key === 'Home') recenter();
   else handled = false;
   if (handled) { e.preventDefault(); wake(); }
@@ -2580,6 +3376,10 @@ function commands() {
     { id: 'watch-stopwatch', title: watch.sw.running ? 'Stop the stopwatch' : 'Start the stopwatch', hint: 'Watch', keys: 'stopwatch watch start stop lap chrono time it', run: () => { setWatchMode('stopwatch'); if (watch.mode === 'stopwatch') watchPrimary(); } },
     { id: 'watch-timer', title: `Start a ${countdown(watch.tm.set)} timer`, hint: 'Watch', keys: 'timer countdown alarm minutes start', run: () => startTimerFor(watch.tm.set) },
     { id: 'watch-time', title: 'Show the time and date', hint: 'Watch', keys: 'watch time clock date today', run: () => setWatchMode('time') },
+    ...ROOMS.map((r) => ({ id: `go-${r.id}`, title: `Open ${r.name}`, hint: ROUTE_NAMES[r.route], keys: `${r.name} ${r.id} room page ${r.route === 'away' ? 'site lobby' : ''}`, run: () => activateNode(r) })),
+    { id: 'pick-spider', title: 'Show Spider on the sphere', hint: spiderWord(), keys: 'spider extension live state status beacon what is spider doing', run: () => { selectNode('spider', { source: 'finder' }); revealDial(); } },
+    { id: 'keymap', title: 'Open the key and map', hint: 'Key & map', keys: 'key legend map serial plates colours colors lines markers meaning', run: () => $('#keymap').scrollIntoView({ behavior: motionOK() ? 'smooth' : 'auto', block: 'start' }) },
+    { id: 'bay', title: 'Open the developer bay', hint: 'DEV', keys: 'developer bay debug dev tools diagnostics fps switches', run: () => { $('#bay').open = true; $('#bay').scrollIntoView({ behavior: motionOK() ? 'smooth' : 'auto', block: 'start' }); } },
   ];
 }
 // "until 5pm", "at 17:30" or "5:30 pm" count down to that clock time (tomorrow, if it has passed today).
@@ -2757,6 +3557,7 @@ window.addEventListener('keydown', (e) => {
   if (e.key === '?') { e.preventDefault(); openKeys(); return; }
   if (e.key === '/') { e.preventDefault(); openFinder(); return; }
   if (/^[1-6]$/.test(e.key)) { selectDesk(DESKS[Number(e.key) - 1].id, { source: 'key' }); return; }
+  if (e.key === ']' || e.key === '[') { stepNode(e.key === ']' ? 1 : -1); return; }
   if (e.key === ' ' && !onControl) { e.preventDefault(); toggleSpin(); return; }
   if (e.key === 'r' || e.key === 'R' || e.key === '0') { recenter(); return; }
   if (e.key === 't' || e.key === 'T') { toggleTheme(); return; }
@@ -2799,6 +3600,8 @@ function applyHash() {
   }
   const id = HASH_ALIASES[raw] || raw;
   if (DESK_BY_ID.has(id)) { selectDesk(id, { source: 'hash', announce: false }); return true; }
+  const nodeHash = /^node-([a-z0-9-]+)$/.exec(raw);
+  if (nodeHash && NODE_BY_ID.has(nodeHash[1])) { selectNode(nodeHash[1], { source: 'hash', announce: false }); return true; }
   const el = document.getElementById(raw);
   if (el) {
     for (let node = el; node; node = node.parentElement) if (node.tagName === 'DETAILS') node.open = true;
@@ -2844,7 +3647,11 @@ $('#year').textContent = String(new Date().getFullYear());
 })();
 
 // Offline: say so, and keep desk links from opening an error page.
-function renderNet() { $('#net-note').hidden = navigator.onLine !== false; }
+function renderNet() {
+  $('#net-note').hidden = navigator.onLine !== false;
+  renderAtlasState();
+  if (selectedId) renderInspector();
+}
 window.addEventListener('online', renderNet);
 window.addEventListener('offline', renderNet);
 document.addEventListener('click', (e) => {
@@ -2878,6 +3685,214 @@ if ('IntersectionObserver' in window) {
   }).observe(canvas);
 }
 
+// ------------------------------------------------------------------ Spider's state on this page: the beacon, the Spider tab and the marker
+function liveSummary() {
+  if (liveSample && spiderLive) return `Sample from the developer bay, not from Spider: ${spiderWord()}.`;
+  if (!linked) {
+    if (bridgeChecking) return 'Spider’s state: waiting for Spider to answer.';
+    return phoneLike.matches
+      ? 'Spider’s state: Spider is a desktop extension, so there’s nothing to show on a phone.'
+      : 'Spider’s state: Spider isn’t answering in this browser, so there’s nothing to show.';
+  }
+  if (liveShared === false) return 'Spider’s state: sharing is off in Spider. Turn on Settings → Connected apps → Show what Spider is doing on the SPHERE website.';
+  if (!spiderLive && liveShared) return 'Spider’s state: sharing is on. Spider hasn’t said what it’s doing yet.';
+  if (!spiderLive) return `Spider’s state: this Spider${spiderVersion ? ` (${spiderVersion})` : ''} doesn’t share it. Spider 5.1 or newer can.`;
+  const route = spiderLive.route ? ` The next step goes to ${LIVE_ROUTE_WORDS[spiderLive.route]}.` : '';
+  return `Spider’s state: ${spiderWord()}.${route} Said ${agoShort(spiderLive.at)}, by Spider${spiderVersion ? ` ${spiderVersion}` : ''} in this browser.`;
+}
+function renderLive() {
+  const key = spiderStateKey();
+  const b = $('#spider-beacon');
+  if (b) {
+    b.dataset.state = key;
+    b.classList.toggle('is-sample', liveSample);
+    const word = spiderWord();
+    $('#beacon-word').textContent = `Spider: ${liveSample ? 'sample, ' : ''}${word.charAt(0).toLowerCase()}${word.slice(1)}`;
+    b.title = nodeStatus(NODE_BY_ID.get('spider')).why;
+  }
+  const dot = $('#live-summary .sdot');
+  if (dot) dot.dataset.state = key;
+  const text = $('#live-text');
+  if (text) text.textContent = liveSummary();
+  if (selectedId === 'spider') renderInspector();
+  else if (!selectedId) $('#insp-source').textContent = overviewSource();
+  renderAtlasState();
+  wake();
+}
+$('#spider-beacon').addEventListener('click', () => {
+  selectNode('spider', { source: 'beacon' });
+  if (!inspectorInView()) showInspector();
+});
+// Ages ("4 s ago") stay true while Spider is linked; only the words change, nothing is rebuilt.
+setInterval(() => {
+  if (document.hidden || !(linked || bridgeCheckedAt)) return;
+  if (spiderLive) $('#live-text').textContent = liveSummary();
+  if (selectedId === 'spider') $('#insp-source').textContent = sourceText(NODE_BY_ID.get('spider'));
+}, 1000);
+
+// ------------------------------------------------------------------ serial plates: every control on this page
+// Serials never change between revisions. The Key & map lists them, the developer bay can pin them
+// on the page, and the smoke test fails if a control has no plate (window.sphereSite.unplated()).
+const CONTROLS = [
+  { s: 'C01', sel: '.skip-link', name: 'Skip to the desks', where: 'Top of the page', does: 'Jumps past the watch to the desk list, for keyboards and screen readers.' },
+  { s: 'C02', sel: '.mark', name: 'SPHERE mark', where: 'Masthead', does: 'Back to the top of this page.' },
+  { s: 'C03', sel: '#spider-beacon', name: 'Spider beacon', where: 'Masthead', does: 'Shows whether Spider is linked and what it is doing. Picks Spider on the sphere.' },
+  { s: 'C04', sel: '#mast-movie-controls', name: 'Movie Controls', where: 'Masthead', does: 'Opens the cinema controls on their own host.' },
+  { s: 'C05', sel: '#mast-watch', name: 'Running time', where: 'Masthead', does: 'Shows a running stopwatch or timer when you scroll away, and brings the watch back.' },
+  { s: 'C10', sel: '#globe', name: 'Sphere', where: 'Watch and sphere', does: 'Drag or use the arrow keys to turn it. Click a marker to pick it, double-click to open it.', key: 'Arrows, 1–6, [ ], Enter, + −' },
+  { s: 'C11', sel: '#watch-mode', name: 'Mode pusher', where: 'Watch, top left', does: 'Switches between time, stopwatch and timer.', key: 'W' },
+  { s: 'C12', sel: '#watch-primary', name: 'Start and stop pusher', where: 'Watch, top right', does: 'Starts or stops the stopwatch or the timer.', key: 'S' },
+  { s: 'C13', sel: '#watch-secondary', name: 'Lap and reset pusher', where: 'Watch, bottom left', does: 'Records a lap while the stopwatch runs; otherwise resets.', key: 'L, X' },
+  { s: 'C14', sel: '#watch-adjust', name: 'Adjust pusher', where: 'Watch, bottom right', does: 'Steps the timer length through its presets.' },
+  { s: 'C15', sel: '#watch-favorite', name: 'Favorite preset', where: 'Watch face', does: 'Starts your favorite timer preset.' },
+  { s: 'C20', sel: '#lock-card a, #lock-card button', name: 'Picked-card actions', where: 'Picked on the sphere', does: 'Open the picked marker, make a home desk, copy its link, or clear the pick.' },
+  { s: 'C21', sel: '#insp-links button', name: 'Connected chips', where: 'Picked on the sphere', does: 'Hop to a connected marker.' },
+  { s: 'C22', sel: '[data-layer]', name: 'Layer switches', where: 'Under the sphere', does: 'Show or hide rooms, tools, Spider and the paths. Desks always show.' },
+  { s: 'C23', sel: '.sphere-tab > summary', name: 'Tabs', where: 'Under the sphere', does: 'Open or close each group of controls. Closing a tab never stops what it started.' },
+  { s: 'C30', sel: '#find-open, [data-open-finder]', name: 'Find a desk', where: 'Desks tab', does: 'Opens the finder.', key: '/ or Ctrl K' },
+  { s: 'C31', sel: '#hq-open-top, #hq-open-hero, #mobile-dock a', name: 'Open workspace', where: 'Desks and Help tabs', does: 'Opens Cloud HQ, which asks for your sign-in.' },
+  { s: 'C32', sel: '.parts a', name: 'Desk links', where: 'Desks tab', does: 'Open each desk in Cloud HQ. A click anywhere on a row works too.' },
+  { s: 'C40', sel: '#laps-copy, #laps-wrap', name: 'Laps', where: 'Watch tab', does: 'The lap list, newest first, and a button that copies or shares it.' },
+  { s: 'C41', sel: '#timer-hours, #timer-min, #timer-sec', name: 'Timer length', where: 'Watch tab', does: 'Hours, minutes and seconds. Blank counts as zero.' },
+  { s: 'C42', sel: '#timer-apply, #timer-start, #timer-restore', name: 'Set, start and restore', where: 'Watch tab', does: 'Set the length, start the timer, or put back the last length.' },
+  { s: 'C43', sel: '#timer-minus, #timer-plus, #timer-repeat, #timer-break', name: 'Running timer', where: 'Watch tab', does: 'Take or add a minute, repeat a finished timer, or take a 5-minute break.' },
+  { s: 'C44', sel: '#timer-quick button', name: 'Quick timers', where: 'Watch tab', does: 'Focus 25, and your recent lengths as one-tap chips.' },
+  { s: 'C45', sel: '.timer-library > summary, #timer-preset-select, #timer-preset-name, #timer-preset-load, #timer-preset-save, #timer-preset-copy, #timer-preset-start, #timer-preset-favorite, #timer-preset-remove', name: 'Timer presets', where: 'Watch tab', does: 'Save named lengths, load or start one, and pin a favorite to the watch.' },
+  { s: 'C46', sel: '#timer-recent-select, #timer-recent-remove', name: 'Recent lengths', where: 'Watch tab', does: 'Forget a recent length you don’t need.' },
+  { s: 'C47', sel: '#extra-add > summary, #extra-name, #extra-min, #extra-start, #extra-list button', name: 'More timers', where: 'Watch tab', does: 'Named timers that run beside the main one.' },
+  { s: 'C48', sel: '#watch-sound', name: 'Sound', where: 'Watch tab', does: 'The chime when a timer ends.' },
+  { s: 'C49', sel: '#watch-24h', name: '24-hour clock', where: 'Watch tab', does: 'Shows the time as 24-hour.' },
+  { s: 'C50', sel: '#watch-notify', name: 'Alert in other tabs', where: 'Watch tab', does: 'A system notification when a timer ends while you’re in another tab.' },
+  { s: 'C51', sel: '#watch-awake', name: 'Keep screen on', where: 'Watch tab', does: 'Holds the screen awake while a stopwatch or timer runs.' },
+  { s: 'C60', sel: '#calm-toggle', name: 'Calm mode', where: 'Settings tab', does: 'Fewer effects, same controls. Saves power.' },
+  { s: 'C61', sel: '#theme-toggle', name: 'Daylight Ops', where: 'Settings tab', does: 'The light theme, drawn like a whiteprint.', key: 'T' },
+  { s: 'C62', sel: '#cam-zoom-in, #cam-zoom-out', name: 'Zoom', where: 'Settings tab', does: 'Zoom the sphere in or out.', key: '+ −' },
+  { s: 'C63', sel: '#cam-reset', name: 'Recenter', where: 'Settings tab', does: 'Turns the sphere back to its home view and lets go of the pick.', key: 'R' },
+  { s: 'C64', sel: '#cam-labels', name: 'Desk names', where: 'Settings tab', does: 'Names beside the desk balloons and Spider.' },
+  { s: 'C65', sel: '[data-rpm-preset], #spinspeed', name: 'Spin speed', where: 'Settings tab', does: 'Turns a minute, from 1 to 120.' },
+  { s: 'C66', sel: '[data-turns-preset], #spinturns', name: 'Stop after', where: 'Settings tab', does: 'How many turns before the spin stops by itself.' },
+  { s: 'C67', sel: '#spin, #spinstop, #spindir', name: 'Spin, Stop and Direction', where: 'Settings tab', does: 'Start or restart the spin, stop it, or change its direction.', key: 'Space' },
+  { s: 'C68', sel: '#spinreset', name: 'Spin reset', where: 'Settings tab', does: 'Puts the spin drive back to its defaults.' },
+  { s: 'C69', sel: '#decide', name: 'Let the sphere decide', where: 'Settings tab', does: 'Spins and lands on a desk for you.' },
+  { s: 'C70', sel: '#bridge-recheck', name: 'Check again', where: 'Spider tab', does: 'Asks Spider in this browser to answer again.' },
+  { s: 'C71', sel: '.howto > summary', name: 'How to link Spider', where: 'Spider tab', does: 'The steps to link Spider and share its state.' },
+  { s: 'C80', sel: '#straight-to-tasks', name: 'Go straight to', where: 'Help tab', does: 'Opens your home desk, or Tasks.' },
+  { s: 'C81', sel: '#no-secrets-link', name: 'No secrets', where: 'Help tab', does: 'Jumps to the answer about your data.' },
+  { s: 'C82', sel: '#home-tip-close', name: 'Got it', where: 'Help tab, iPhone only', does: 'Hides the Add to Home Screen tip for good.' },
+  { s: 'C83', sel: '.faq summary', name: 'Questions', where: 'Help tab', does: 'Plain answers. Each one opens in place.' },
+  { s: 'C84', sel: '.faq a', name: 'Short links and answers', where: 'Help tab', does: 'Short links such as /tasks and /timer/10, and links between answers.' },
+  { s: 'C88', sel: '#tab-caveman-focus a, #tab-caveman-focus iframe', name: 'Caveman Focus page', where: 'Caveman Focus tab', does: 'The original Caveman Focus page, in a frame or full size.' },
+  { s: 'C90', sel: '#whatsnew-open', name: 'What’s new', where: 'About tab', does: 'Every revision of this page, newest first.' },
+  { s: 'C91', sel: '#keys-open', name: 'All shortcuts', where: 'About tab', does: 'The keyboard shortcut sheet.', key: '?' },
+  { s: 'C100', sel: '.node-card button, .node-card a', name: 'Marker cards', where: 'Everything on the sphere', does: 'Find a marker on the sphere, or use it straight away.' },
+  { s: 'C101', sel: '#plates > summary, #fun > summary, .plates-wrap', name: 'Key & map sections', where: 'Key & map', does: 'The serial plates and the fun stuff.' },
+  { s: 'C102', sel: '.page-map a, a[href="#keymap"]', name: 'Page map', where: 'Key & map, Help', does: 'Jumps to each part of this page, opening its tab.' },
+  { s: 'C103', sel: '#bay > summary', name: 'Developer bay', where: 'Bottom of the page', does: 'Every switch, live readouts and test tools.' },
+  { s: 'C104', sel: '#bay-body button, #bay-body input, #bay-body select, #bay-body summary, #bay-body [tabindex]', name: 'Bay controls', where: 'Developer bay', does: 'Switches, tools and samples. Each one says what it does.' },
+  { s: 'C110', sel: '#cmd-input, #finder-close, #cmd-list li', name: 'Finder', where: 'Finder window', does: 'Type to find a desk, a room or a command. A time like 10 min starts a timer.' },
+  { s: 'C111', sel: '#whatsnew button, #keysheet button', name: 'Close', where: 'What’s new and Shortcuts windows', does: 'Closes the window.' },
+  { s: 'C112', sel: '.toast-action', name: 'Toast action', where: 'Bottom of the screen', does: 'Undo a reset, or jump to the details of what you picked.' },
+];
+const INTERACTIVE = 'a[href], button, input, select, textarea, summary, iframe, [tabindex]:not([tabindex="-1"])';
+function platesFor(el) { return CONTROLS.filter((c) => el.matches(c.sel)); }
+function renderPlates() {
+  const body = $('#plates-body');
+  if (!body) return;
+  body.replaceChildren();
+  const rows = [
+    ...NODES.map((n) => [n.serial, n.name, `On the sphere · ${kindTag(n)}`, n.use]),
+    ...CONTROLS.map((c) => [`SPH-${c.s}`, c.name + (c.key ? ` (${c.key})` : ''), c.where, c.does]),
+  ];
+  rows.forEach((cells) => {
+    const tr = document.createElement('tr');
+    cells.forEach((text, i) => {
+      const cell = document.createElement(i === 0 ? 'th' : 'td');
+      if (i === 0) { cell.scope = 'row'; cell.className = 'serial'; }
+      cell.textContent = text;
+      tr.append(cell);
+    });
+    body.append(tr);
+  });
+  $('#plates-count').textContent = `(${rows.length})`;
+}
+// The bay can pin every serial on the page itself.
+function pinSerials(on) {
+  document.body.classList.toggle('show-serials', on);
+  $$('[data-serial]').forEach((el) => { delete el.dataset.serial; });
+  if (on) CONTROLS.forEach((c) => $$(c.sel).forEach((el) => { if (!el.dataset.serial) el.dataset.serial = `SPH-${c.s}`; }));
+}
+
+// ------------------------------------------------------------------ the developer bay (bay.js, loaded only when opened)
+// Remove it from a final version by deleting bay.js, the #bay element in index.html, this section
+// and its line in tests/stamp.py. Nothing else depends on it.
+const errorLog = [];
+window.addEventListener('error', (e) => { errorLog.push({ at: Date.now(), text: String(e.message || 'Error').slice(0, 200) }); if (errorLog.length > 20) errorLog.shift(); });
+window.addEventListener('unhandledrejection', (e) => { errorLog.push({ at: Date.now(), text: String((e.reason && e.reason.message) || e.reason || 'Rejected').slice(0, 200) }); if (errorLog.length > 20) errorLog.shift(); });
+const STORAGE_KEYS = [LOCAL, CALM_KEY, THEME_KEY, PREFS_KEY, WATCH_KEY];
+const bayAPI = {
+  revision: REVISION,
+  nodes: () => NODES,
+  status: nodeStatus,
+  plates: () => CONTROLS,
+  storageKeys: STORAGE_KEYS,
+  errors: () => errorLog.slice(),
+  debugFlags,
+  readouts: () => ({
+    revision: REVISION,
+    assets: { site: (import.meta.url.split('?v=')[1] || 'unstamped'), css: (($('link[rel="stylesheet"][href*="site.css"]') || {}).href || '').split('?v=')[1] || 'unstamped' },
+    online: navigator.onLine !== false,
+    offlineHelper: 'serviceWorker' in navigator ? (navigator.serviceWorker.controller ? 'running' : 'not running yet') : 'not supported',
+    viewport: `${window.innerWidth}×${window.innerHeight} at ${(window.devicePixelRatio || 1).toFixed(2)}x`,
+    canvas: `${canvas.width}×${canvas.height} px (${Math.round(W)}×${Math.round(H)} CSS)`,
+    fps, drawMs, markers: `${projected.filter((x) => x.visible).length} visible of ${projected.length} shown, ${NODES.length} in all`,
+    picked: selectedId || 'nothing', hover: hoverId || previewId || 'nothing',
+    camera: `yaw ${((yaw / DEG) % 360).toFixed(1)}°, pitch ${(pitch / DEG).toFixed(1)}°, zoom ${zoom.toFixed(2)}`,
+    spin: SP.describeSpin(spin), spinRecord: SP.normSpin(spin),
+    watch: `${watch.mode}: ${watchLines().main}`,
+    spider: { linked, version: spiderVersion || null, sharing: liveShared, sample: liveSample, state: spiderLive, word: spiderWord(), lastHeard: spiderSeenAt ? agoShort(spiderSeenAt) : 'never', messages: spiderMsgs },
+    layers: Object.assign({}, prefs.layers), calm, theme, labels: showLabels,
+  }),
+  switches: () => [
+    { id: 'calm', serial: 'SPH-B01', label: 'Calm mode', help: 'Fewer effects, same controls.', get: () => calm, set: (v) => { if (calm !== v) toggleCalm(); } },
+    { id: 'theme', serial: 'SPH-B02', label: 'Daylight Ops', help: 'The light theme.', get: () => theme === 'light', set: (v) => applyTheme(v ? 'light' : 'dark', true) },
+    { id: 'labels', serial: 'SPH-B03', label: 'Desk names on the sphere', help: 'Names beside the balloons and Spider.', get: () => showLabels, set: (v) => { if (showLabels !== v) $('#cam-labels').click(); } },
+    { id: 'rooms', serial: 'SPH-B04', label: 'Rooms on the sphere', help: 'Violet diamonds.', get: () => prefs.layers.rooms, set: (v) => setLayer('rooms', v) },
+    { id: 'tools', serial: 'SPH-B05', label: 'Tools on the sphere', help: 'Cyan satellites.', get: () => prefs.layers.tools, set: (v) => setLayer('tools', v) },
+    { id: 'spider', serial: 'SPH-B06', label: 'Spider on the sphere', help: 'The emblem and MILLENNIUM.', get: () => prefs.layers.spider, set: (v) => setLayer('spider', v) },
+    { id: 'paths', serial: 'SPH-B07', label: 'All paths', help: 'Off: only the picked marker’s paths.', get: () => prefs.layers.paths, set: (v) => setLayer('paths', v) },
+    { id: 'sound', serial: 'SPH-B08', label: 'Timer sound', help: 'The chime when a timer ends.', get: () => watch.sound, set: (v) => { if (watch.sound !== v) $('#watch-sound').click(); } },
+    { id: 'h24', serial: 'SPH-B09', label: '24-hour clock', help: 'Watch and timer end times.', get: () => clock24(), set: (v) => { if (clock24() !== v) $('#watch-24h').click(); } },
+    { id: 'hit', serial: 'SPH-B10', label: 'Show hit areas', help: 'Red rings where a click picks a marker.', get: () => debugFlags.hit, set: (v) => { debugFlags.hit = v; wake(); } },
+    { id: 'fps', serial: 'SPH-B11', label: 'Frame meter', help: 'Frames a second, draw time and markers, on the sphere.', get: () => debugFlags.fps, set: (v) => { debugFlags.fps = v; wake(); } },
+    { id: 'freeze', serial: 'SPH-B12', label: 'Freeze the drift', help: 'The sphere stays still unless you turn it.', get: () => debugFlags.freeze, set: (v) => { debugFlags.freeze = v; wake(); } },
+    { id: 'serials', serial: 'SPH-B13', label: 'Pin serials on the page', help: 'Every control shows its serial plate.', get: () => document.body.classList.contains('show-serials'), set: (v) => pinSerials(v) },
+  ],
+  actions: {
+    recheck: probeSpiderBridge,
+    recenter,
+    decide: letSphereDecide,
+    pirouette: () => { pirouette = { start: performance.now(), from: yaw, dur: 1500 }; camGoal = null; wake(); },
+    star: () => { shooting = { start: performance.now(), x: W * 0.1, y: H * 0.08, dx: W * 0.4, dy: H * 0.16 }; wake(); },
+    drop: spiderDrop,
+    intro: () => { introStart = performance.now(); wake(); },
+    orbitReset: () => { prefs.orbitDone = false; prefs.seen = []; save(PREFS_KEY, prefs); },
+    toast: () => toast('A test toast. It goes away by itself.', 2800, { label: 'Undo', run: () => toast('Undone. Nothing changed.') }),
+    sample: (state, step = 2, route = 'browser') => applyLive({ state, step, route, at: Date.now() }, true, true),
+    clearSample: () => { liveSample = false; applyLive(realLive.raw, realLive.sharing); },
+    forget: (key) => { try { localStorage.removeItem(key); } catch (e) { /* private mode */ } },
+  },
+};
+const bayEl = $('#bay');
+if (bayEl) {
+  bayEl.addEventListener('toggle', () => {
+    if (!bayEl.open || bayEl.dataset.loaded) return;
+    bayEl.dataset.loaded = 'loading';
+    import('./bay.js?v=967924a1cf')
+      .then((m) => { m.mount($('#bay-body'), bayAPI); bayEl.dataset.loaded = 'yes'; })
+      .catch(() => { $('#bay-body').textContent = 'The developer bay couldn’t load. It needs bay.js next to this page.'; delete bayEl.dataset.loaded; });
+  });
+}
+
 // ------------------------------------------------------------------ script API for Spider and tests (keep these names)
 window.sphereSite = {
   spin: (o = {}) => setSpin({
@@ -2897,6 +3912,17 @@ window.sphereSite = {
   focusBeacon: (id) => selectDesk(id, { source: 'api' }),
   beacons: () => DESKS.map((d) => ({ id: d.id, name: d.name, url: d.url })),
   revision: REVISION,
+  // Rev L: every marker, what it does, and Spider's coarse state
+  nodes: () => NODES.map((n) => ({
+    id: n.id, kind: n.kind, name: n.name, serial: n.serial, route: n.route, url: n.url ? new URL(n.url, location.href).href : null,
+    shown: nodeShown(n), status: nodeStatus(n), action: (nodeAction(n) || {}).label || null, links: [...ADJ.get(n.id)],
+  })),
+  focusNode: (id) => selectNode(id, { source: 'api' }),
+  picked: () => selectedId,
+  layers: () => Object.assign({}, prefs.layers),
+  live: () => ({ linked, version: spiderVersion || null, sharing: liveShared, sample: liveSample, state: spiderLive ? Object.assign({}, spiderLive) : null, word: spiderWord() }),
+  plates: () => CONTROLS.map((c) => ({ serial: `SPH-${c.s}`, name: c.name, where: c.where, count: $$(c.sel).length })),
+  unplated: () => $$(INTERACTIVE).filter((el) => !platesFor(el).length).map((el) => el.tagName.toLowerCase() + (el.id ? `#${el.id}` : '') + (el.className && typeof el.className === 'string' ? `.${el.className.trim().split(/\s+/).join('.')}` : '')),
   watchState: () => {
     const l = watchLines();
     return {
@@ -2921,6 +3947,9 @@ renderSpin(true);
 renderStats();
 renderHome();
 renderOpened();
+renderAtlas();
+renderLayers();
+renderPlates();
 renderLockCard();
 checkTimer(false);
 checkExtras(false);
