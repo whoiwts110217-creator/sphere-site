@@ -1194,6 +1194,26 @@ def run6(browser, BASE, OUT, check, SITE):
     page.wait_for_timeout(300)
     you = page.evaluate("document.querySelector('#live-text').textContent")
     check("live: a question for you shows as one, not as a blank route", "a question" in you and "nothing runs" in you, you)
+    # Spider 6.1, a swarm: how many tasks are working, waiting for you and finished; numbers only, cleaned up
+    page.evaluate("window.__livePush({state: 'thinking', step: 1, route: '', at: Date.now(), swarm: {working: 2, waiting: 1, done: 1, total: 4}}, true)")
+    page.wait_for_timeout(300)
+    sw = page.evaluate("({text: document.querySelector('#live-text').textContent, word: document.querySelector('#beacon-word').textContent, s: window.sphereSite.live().state})")
+    check("swarm: Spider's swarm shows in numbers: working, waiting for you, finished",
+          "Thinking, a swarm of 4 tasks: 2 working, 1 waiting for you, 1 finished." in sw["text"] and "a swarm of 4 tasks" in sw["word"] and "step 1" not in sw["word"]
+          and sw["s"]["swarm"] == {"working": 2, "waiting": 1, "done": 1, "total": 4}, json.dumps(sw))
+    page.evaluate("window.__livePush({state: 'waiting', step: 0, at: Date.now(), swarm: {working: 50, waiting: -3, done: 'x', total: 500, task: 'Secret swarm words', tids: ['T-1']}}, true)")
+    page.wait_for_timeout(300)
+    odd = page.evaluate("({s: window.sphereSite.live().state.swarm, body: document.body.innerText})")
+    check("swarm: odd numbers are cleaned up (at most 99, parts never more than the total, nothing else kept)",
+          odd["s"] == {"working": 50, "waiting": 0, "done": 0, "total": 99} and "Secret swarm" not in odd["body"], json.dumps(odd["s"]))
+    page.evaluate("window.__livePush({state: 'thinking', step: 0, at: Date.now(), swarm: {working: 9, waiting: 9, done: 9, total: 3}}, true)")
+    page.wait_for_timeout(300)
+    over = page.evaluate("window.sphereSite.live().state.swarm")
+    check("swarm: the parts never add up to more than the total", over == {"working": 0, "waiting": 0, "done": 3, "total": 3}, json.dumps(over))
+    page.evaluate("window.__livePush({state: 'thinking', step: 2, at: Date.now(), swarm: {working: 1, total: 0}}, true)")
+    page.wait_for_timeout(300)
+    none = page.evaluate("({keys: Object.keys(window.sphereSite.live().state).sort(), text: document.querySelector('#live-text').textContent})")
+    check("swarm: no tasks, no swarm", none["keys"] == ["at", "route", "state", "step"] and "swarm" not in none["text"], json.dumps(none))
     page.evaluate("window.__livePush(null, false)")
     page.wait_for_timeout(300)
     off = page.evaluate("({level: window.sphereSite.nodes().find((n) => n.id === 'spider').status.level, text: document.querySelector('#live-text').textContent, beacon: document.querySelector('#spider-beacon').dataset.state})")

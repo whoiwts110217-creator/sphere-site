@@ -99,7 +99,8 @@ ALL_NODES.forEach((n) => n.links.forEach((m) => {
 }));
 const LAYER_OF = { desk: 'desks', room: 'rooms', tool: 'tools', spider: 'spider' };
 ROOMS.forEach((r) => URL_TO_DESK.set(trimSlash(new URL(r.url, location.href).href), r.id));   // rooms remember when they were opened, too
-// What Spider may share with this page: a state word, a step number, where the next step goes, and when.
+// What Spider may share with this page: a state word, a step number, where the next step goes, and when;
+// in a swarm (Spider 6.1), how many of its tasks are working, waiting for you and finished.
 const LIVE_STATES = ['idle', 'thinking', 'research', 'browser', 'desktop', 'python', 'tools', 'waiting', 'paused', 'done', 'error', 'loop'];
 const LIVE_ROUTES = ['browser', 'windows', 'clicker', 'python', 'tools', 'ai', 'you'];
 const LIVE_WORDS = { idle: 'Idle', thinking: 'Thinking', research: 'Researching', browser: 'Working in the browser', desktop: 'Working in Windows', python: 'Running Python', tools: 'Using its tools', waiting: 'Waiting for you', paused: 'Paused', done: 'Done', error: 'Stopped with an error', loop: 'Repeating a loop' };
@@ -337,8 +338,20 @@ function cleanLive(v, details = false) {
     if (task) out.task = task;
     if (next) out.next = next;
   }
+  // Spider 6.1, a swarm: four whole numbers and nothing else (at most 99 tasks; the parts never add up to more than the total)
+  const sw = v.swarm && typeof v.swarm === 'object' ? v.swarm : null;
+  const whole = (x) => { const n = Number(x); return Number.isFinite(n) ? clamp(Math.floor(n), 0, 99) : 0; };
+  const total = sw ? whole(sw.total) : 0;
+  if (total > 0) {
+    const done = Math.min(total, whole(sw.done));
+    const waiting = Math.min(total - done, whole(sw.waiting));
+    const working = Math.min(total - done - waiting, whole(sw.working));
+    out.swarm = { working, waiting, done, total };
+  }
   return out;
 }
+// A swarm in words: "2 working, 1 waiting for you, 1 finished".
+const swarmWords = (s) => `${s.working} working, ${s.waiting} waiting for you, ${s.done} finished`;
 let realLive = { raw: null, sharing: null, details: false };   // what Spider itself last said
 function applyLive(raw, sharing, sample = false, details = false) {
   const next = sharing === false ? null : cleanLive(raw, details === true && !sample);
@@ -2705,7 +2718,10 @@ function spiderStateKey() {
   return bridgeChecking ? 'checking' : 'off';
 }
 function spiderWord() {
-  if ((linked || liveSample) && spiderLive && liveShared) return LIVE_WORDS[spiderLive.state] + (spiderLive.step ? `, step ${spiderLive.step}` : '');
+  if ((linked || liveSample) && spiderLive && liveShared) {
+    if (spiderLive.swarm) return `${LIVE_WORDS[spiderLive.state]}, a swarm of ${spiderLive.swarm.total} task${spiderLive.swarm.total === 1 ? '' : 's'}`;    // (a swarm's step number counts its finished tasks)
+    return LIVE_WORDS[spiderLive.state] + (spiderLive.step ? `, step ${spiderLive.step}` : '');
+  }
   if (linked) return 'Linked';
   if (bridgeChecking) return 'Checking';
   return phoneLike.matches ? 'Desktop only' : 'Not in this browser';
@@ -3738,7 +3754,8 @@ function liveSummary() {
   if (!spiderLive && liveShared) return 'Spider’s state: sharing is on. Spider hasn’t said what it’s doing yet.';
   if (!spiderLive) return `Spider’s state: this Spider${spiderVersion ? ` (${spiderVersion})` : ''} doesn’t share it. Spider 5.1 or newer can.`;
   const route = spiderLive.route ? ` The next step goes to ${LIVE_ROUTE_WORDS[spiderLive.route]}.` : '';
-  return `Spider’s state: ${spiderWord()}.${route} Said ${agoShort(spiderLive.at)}, by Spider${spiderVersion ? ` ${spiderVersion}` : ''} in this browser.`;
+  const swarm = spiderLive.swarm ? `: ${swarmWords(spiderLive.swarm)}` : '';
+  return `Spider’s state: ${spiderWord()}${swarm}.${route} Said ${agoShort(spiderLive.at)}, by Spider${spiderVersion ? ` ${spiderVersion}` : ''} in this browser.`;
 }
 // The task and next step (only when Spider shares them): plain text, never markup.
 function renderLiveDetails() {
