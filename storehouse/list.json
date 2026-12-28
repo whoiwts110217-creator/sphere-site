@@ -1,0 +1,16 @@
+{
+ "files": {
+  "garden/crowd.bin": {
+   "bytes": 232444,
+   "sha256": "0e24b63344a4107acb79a98a22fe976482f9cdd410890237b01635ee741e6cb6"
+  },
+  "garden/kjv.json": {
+   "bytes": 4207781,
+   "sha256": "ef58be77fca1469c8f6fc3a92d56024c6b140c5dcbd9b07b75ec97109e8f7747"
+  },
+  "garden/people.bin": {
+   "bytes": 4821272,
+   "sha256": "dc510fc07303b52a5597e592cac5aaf6066e13cb40e8b140078f39e5aefa5769"
+  }
+ }
+}

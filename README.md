@@ -44,6 +44,7 @@ Everything below stays in `localStorage` on the visitor's device. Nothing is sen
 | `favicon.svg`, `favicon.ico`, `favicon-32.png`, `apple-touch-icon.png`, `icon-192.png`, `icon-512.png`, `manifest.webmanifest` | Icons and install manifest |
 | `og-image.png` | 1200×630 link preview |
 | `robots.txt`, `sitemap.xml` | For search engines |
+| `storehouse/` | Large files for other Caveman Focus projects. No page links to it, but it is public: nothing private goes here. `tests/storehouse.py` keeps its list and size limits |
 | `CNAME`, `.nojekyll` | GitHub Pages domain and plain static serving |
 | `tests/smoke_test.py` | Headless check of the page and the Spider handshake |
 | `.github/workflows/smoke.yml` | Runs the smoke test on every pull request and push to `main`, and checks `spin.js` against Spider's copy |
