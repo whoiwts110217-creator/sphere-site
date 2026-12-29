@@ -9,11 +9,49 @@
 <link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="manifest" href="/manifest.webmanifest">
 <meta property="og:title" content="SPHERE · Caveman Focus"><meta property="og:description" content="The Caveman Focus universe.">
 <meta property="og:image" content="https://cavemanfocus.si/og-image.png">
-<link rel="preload" href="/fonts/big-shoulders-display.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/galaxy.css?v=1"><script src="/galaxy.js?v=1" defer></script>
+<link rel="preload" href="/wise-sky.jpg" as="image" fetchpriority="high">
+<meta name="image-credit" content="NASA/JPL-Caltech/UCLA, WISE 2012 all-sky infrared mosaic (false color)">
+<style>@font-face{font-family:Big Shoulders;src:url('/fonts/big-shoulders-display.woff2') format('woff2');font-weight:700 900;font-display:swap}
+@font-face{font-family:Atkinson;src:url('/fonts/atkinson-hyperlegible-400.woff2') format('woff2');font-weight:400;font-display:swap}
+@font-face{font-family:Atkinson;src:url('/fonts/atkinson-hyperlegible-700.woff2') format('woff2');font-weight:700;font-display:swap}
+:root{color-scheme:dark;background:#040713;color:#f0f6ff;font:16px/1.45 Atkinson,system-ui,sans-serif}
+*{box-sizing:border-box}body{margin:0;min-height:100svh;isolation:isolate;display:flex;flex-direction:column;overflow-x:hidden;background:radial-gradient(ellipse at 50% 22%,#14223955 0%,#040713 64%);padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+.skyfield{position:fixed;z-index:-2;inset:-3%;overflow:hidden;pointer-events:none}
+.skyfield img{position:absolute;width:max(100%,1200px);height:auto;min-height:100%;object-fit:cover;left:50%;top:50%;transform:translate(-50%,-50%) scale(1.07);filter:brightness(1.08) saturate(.88);mask-image:radial-gradient(ellipse at 50% 50%,#000 20%,#000 54%,transparent 76%);animation:sky-drift 44s ease-in-out infinite alternate}
+@keyframes sky-drift{0%{transform:translate(-50%,-50%) scale(1.07)}100%{transform:translate(-50%,-50%) scale(1.17)}}
+.vignette{position:fixed;z-index:-1;inset:0;background:linear-gradient(180deg,#02040cc9 0%,#06102530 31%,#0307128a 57%,#02040eea 100%);pointer-events:none}
+.mast{width:min(100%,1100px);margin:auto auto 0;display:flex;justify-content:space-between;align-items:center;padding:24px clamp(20px,5vw,46px)}
+.brand{display:flex;align-items:center;gap:10px;color:#dcecff;font-family:Big Shoulders,system-ui,sans-serif;font-weight:900;letter-spacing:.12em;font-size:clamp(24px,5vw,35px)}
+.brand svg{width:37px;height:37px;color:#afcce7;filter:drop-shadow(0 0 9px #6eafef66)}.brand-sub{font-size:12px;color:#bfd0e8;letter-spacing:.17em;font-weight:700}
+main{flex:1;display:grid;place-items:center;padding:clamp(9px,3vh,32px) 22px 32px}
+.hero{width:min(100%,560px);text-align:center}
+.orbit-emblem{margin:0 auto 10px;width:clamp(140px,42vw,224px);filter:drop-shadow(0 0 30px #3c88df55)}
+.orbit-emblem svg{display:block;width:100%;height:auto}
+.orbit-marker{transform-origin:120px 120px;animation:orbit 26s linear infinite}@keyframes orbit{to{transform:rotate(360deg)}}
+.eyebrow{margin:0 0 8px;font-size:12px;letter-spacing:.23em;color:#b3cef0;font-weight:700}
+h1{font-size:clamp(40px,9vw,64px);letter-spacing:-.025em;line-height:1.03;margin:0;text-shadow:0 3px 22px #000;font-weight:700}
+.intro{color:#d5e2f7;font-size:clamp(15px,3vw,18px);margin:13px 0 29px;text-shadow:0 2px 10px #000}
+.entrances{display:grid;gap:12px;width:min(100%,470px);margin:0 auto;text-align:left}
+.tab{display:flex;align-items:center;gap:14px;min-height:70px;padding:15px 18px;border:1px solid #839fc359;border-radius:17px;background:linear-gradient(110deg,#101f35ec,#0b1525f0);color:#f3f7ff;text-decoration:none;font-size:clamp(17px,4vw,21px);font-weight:700;box-shadow:0 9px 30px #0005;backdrop-filter:blur(8px);transition:transform .18s ease,border-color .18s,background-color .18s}
+.tab svg{width:26px;height:26px;flex:none;color:#8cbff0}.tab small{font-size:12px;letter-spacing:.03em;color:#d8bd7a;margin-left:auto;white-space:nowrap;font-weight:700}
+.tab.featured{border-color:#b4ccec99;background:linear-gradient(110deg,#253a58ec,#11223bec)}.tab:hover,.tab:focus-visible{transform:translateY(-2px);border-color:#e8c16c;outline:none}
+.tab:focus-visible{outline:2px solid #e8c16c;outline-offset:3px}.tab:active{transform:translateY(0)}
+.sky-caption{width:min(100%,850px);margin:0 auto;padding:12px 24px 24px;text-align:center;color:#9eafc6;font-size:12px;line-height:1.6}
+.sky-caption p{margin:0 0 4px}.sky-caption strong{color:#bfd5ef}.sky-caption a{color:#c6d8ea;text-underline-offset:2px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+@media(max-width:480px){.mast{padding-top:20px;padding-bottom:10px}.brand-sub{font-size:10px;letter-spacing:.1em}.tab{min-height:66px}.sky-caption{padding:0 23px 24px}.skyfield img{height:100%;width:200%;object-fit:cover;mask-image:radial-gradient(ellipse at center,#000 25%,transparent 78%)}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* Remove nonessential copy and preserve the dark visual while loading. */
+h1{margin:0 0 30px}
+@media(max-width:480px){.tab{backdrop-filter:none;-webkit-backdrop-filter:none}.orbit-emblem{margin-bottom:18px}h1{margin-bottom:27px}.mast{margin-top:0}.hero{padding-block:12px 24px}.skyfield img{will-change:transform}}
+</style>
+<script>// Old watch/desk bookmarks now enter the authenticated controls.
+(()=>{const M='https://caveman-miscellaneous.david-smith-1726.chatgpt.site';let hash='';try{hash=decodeURIComponent(location.hash.slice(1)).toLowerCase();}catch{}if(hash){const common=new Set(['tasks','task','todo','notes','note','links','link','photos','photo','images','pics','workbench','bench','rooms','jobrooms','job-rooms','hq','workspace','watch','time','clock','stopwatch','timer','focus']);if(common.has(hash)){location.replace(M+'/'+encodeURIComponent(hash));return;}if(/^timer-\d{1,4}$/.test(hash)){location.replace(M+'/'+hash.replace('timer-','timer/'));return;}if(/^tab-(desks|watch|settings|spider|help|caveman-focus|about|poho|movie)$/.test(hash)||/^faq-[a-z]+$/.test(hash)){location.replace(M+'/?view='+encodeURIComponent(hash));return;}}if('serviceWorker'in navigator&&window.isSecureContext){const install=()=>{const register=()=>navigator.serviceWorker.register('/sw.js').catch(()=>{});if('requestIdleCallback'in window)requestIdleCallback(register,{timeout:3500});else setTimeout(register,1200);};if(document.readyState==='complete')install();else window.addEventListener('load',install,{once:true});}})();
+</script>
 </head>
 <body>
-<div class="skyfield" aria-hidden="true"><img src="/wise-sky.jpg" alt="" width="2048" height="1029"></div>
+<div class="skyfield" aria-hidden="true"><img src="/wise-sky.jpg" alt="" width="2048" height="1029" fetchpriority="high" decoding="async"></div>
 <div class="vignette" aria-hidden="true"></div>
 <header class="mast">
  <div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><ellipse cx="16" cy="16" rx="14" ry="5.2" fill="none" stroke="currentColor" stroke-width="1.3" transform="rotate(-24 16 16)" stroke-dasharray="8 2.5 1.5 2.5"/><circle cx="26" cy="8.7" r="2.3" fill="#e7c35e"/></svg><span>SPHERE</span></div>
@@ -22,18 +60,13 @@
 <main>
  <section class="hero" aria-labelledby="title">
   <div class="orbit-emblem" aria-hidden="true"><svg viewBox="0 0 240 240"><defs><radialGradient id="planet"><stop stop-color="#37577d"/><stop offset=".66" stop-color="#0d1d37"/><stop offset="1" stop-color="#040b15"/></radialGradient></defs><g fill="none" stroke="#93bde8"><circle cx="120" cy="120" r="104" stroke-opacity=".17"/><circle cx="120" cy="120" r="92" stroke-opacity=".33" stroke-dasharray="1 6"/><circle cx="120" cy="120" r="61" fill="url(#planet)" stroke-opacity=".7"/><ellipse cx="120" cy="120" rx="61" ry="27" stroke-opacity=".26"/><ellipse cx="120" cy="120" rx="27" ry="61" stroke-opacity=".26"/><path d="M59 120h122M120 59v122" stroke-opacity=".3"/><ellipse cx="120" cy="120" rx="106" ry="44" transform="rotate(-26 120 120)" stroke-width="1.8" stroke-opacity=".85" stroke-dasharray="106 6 2 8"/><g class="orbit-marker"><circle cx="218" cy="72" r="4.5" fill="#e7c35e" stroke="none"/></g></g></svg></div>
-  <p class="eyebrow">YOUR WORK IN ORBIT</p>
   <h1 id="title">Caveman Focus<span class="sr"> — Sphere</span></h1>
-  <p class="intro">One universe. Three entrances.</p>
   <nav class="entrances" aria-label="Main tabs">
    <a class="tab featured" href="/updates.html"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v12H4zM4 10h16M8 6v4M8 14h8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/></svg><span>Updates &amp; Projects</span></a>
    <a class="tab" href="/cody.html"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M5 9h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-opacity=".4"/></svg><span>Cody check this out!</span></a>
-   <a class="tab" href="/miscellaneous/"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M8 10V7a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="12" cy="15.5" r="1" fill="currentColor"/></svg><span>Miscellaneous</span><small>Sign in</small></a>
+   <a class="tab" href="https://caveman-miscellaneous.david-smith-1726.chatgpt.site/"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M8 10V7a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="12" cy="15.5" r="1" fill="currentColor"/></svg><span>Miscellaneous</span><small>Sign in</small></a>
   </nav>
  </section>
 </main>
-<footer class="sky-caption">
- <p><strong>The Milky Way, observed from within.</strong> NASA’s WISE all-sky infrared mosaic, released in 2012. The colors encode infrared wavelengths, not naked-eye colors.</p>
- <span>Image: NASA/JPL-Caltech/UCLA · <a href="https://science.nasa.gov/photojournal/mapping-the-infrared-universe-the-entire-wise-sky/" target="_blank" rel="noopener">Image and science notes</a></span>
-</footer>
+
 </body></html>
