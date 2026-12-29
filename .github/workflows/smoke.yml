@@ -1,5 +1,5 @@
-# Runs the SPHERE smoke test on every pull request and every push to main,
-# so a change that breaks the page or the Spider handshake shows up before it ships.
+# Checks the new public landing; legacy signed-in control checks remain in tests/smoke_test.py.
+# Preserve spin.js compatibility.
 name: Smoke test
 
 on:
@@ -37,8 +37,8 @@ jobs:
           python -m pip install "playwright==1.63.0"
           python -m playwright install --with-deps chromium
 
-      - name: Run the smoke test
-        run: python tests/smoke_test.py . "$RUNNER_TEMP/shots"
+      - name: Run the public navigation smoke test
+        run: python tests/public_navigation.py . "$RUNNER_TEMP/shots"
 
       - name: Keep the screenshots
         if: always()
