@@ -1,46 +1,9 @@
-/* SPHERE offline helper.
-   After one visit, the front door and the watch open without a signal.
-   Pages always come from the network first, so a connection always gets the newest version;
-   the cached copy is only used when the network fails. tests/stamp.py writes VERSION and SHELL. */
-const VERSION = 'ba9b86df48';
-const SHELL = ["./", "site.css?v=6635f24c1c", "site.js?v=e46c809562", "spin.js?v=115da1498d", "404.html", "fonts/big-shoulders-display.woff2", "fonts/atkinson-hyperlegible-400.woff2", "fonts/atkinson-hyperlegible-700.woff2", "favicon.svg", "favicon-32.png", "apple-touch-icon.png", "icon-192.png", "manifest.webmanifest"];
-const CACHE = `sphere-${VERSION}`;
-
-self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(CACHE)
-      .then((cache) => cache.addAll(SHELL))   // reuses what the first visit already downloaded
-      .then(() => self.skipWaiting())
-  );
-});
-
-self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k.startsWith('sphere-') && k !== CACHE).map((k) => caches.delete(k))))
-      .then(() => self.clients.claim())
-  );
-});
-
-self.addEventListener('fetch', (event) => {
-  const req = event.request;
-  if (req.method !== 'GET') return;
-  const url = new URL(req.url);
-  if (url.origin !== self.location.origin) return;
-  const home = new URL('./', self.location).pathname;
-  if (req.mode === 'navigate') {
-    event.respondWith(
-      fetch(req)
-        .then((res) => {
-          if (res.ok && url.pathname === home) {
-            const copy = res.clone();
-            caches.open(CACHE).then((cache) => cache.put('./', copy));
-          }
-          return res;
-        })
-        .catch(() => caches.open(CACHE).then((cache) => cache.match(url.pathname === home || url.pathname === home + 'index.html' ? './' : '404.html')))
-    );
-    return;
-  }
-  event.respondWith(caches.match(req).then((hit) => hit || fetch(req)));
+/* Public landing only. Do not retain old cached control document or protected portal data. */
+const CACHE='sphere-galaxy-20261228-v1';
+const SHELL=['/','/index.html','/galaxy.css?v=1','/galaxy.js?v=1','/wise-sky.jpg','/favicon.svg','/fonts/big-shoulders-display.woff2','/fonts/atkinson-hyperlegible-400.woff2','/fonts/atkinson-hyperlegible-700.woff2'];
+self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting())));
+self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('sphere-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
+self.addEventListener('fetch',e=>{const q=e.request,u=new URL(q.url);if(q.method!=='GET'||u.origin!==location.origin)return;
+ if(q.mode==='navigate'){if(u.pathname!=='/'&&u.pathname!=='/index.html')return;e.respondWith(fetch(q).then(r=>{if(r.ok){const copy=r.clone();caches.open(CACHE).then(c=>c.put('/',copy));}return r;}).catch(()=>caches.open(CACHE).then(c=>c.match('/'))));return;}
+ if(SHELL.includes(u.pathname+u.search))e.respondWith(caches.open(CACHE).then(c=>c.match(q).then(hit=>hit||fetch(q))));
 });

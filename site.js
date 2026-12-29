@@ -32,7 +32,7 @@ const DESKS = [
   { id: 'notes', key: '2', name: 'Notes', goto: 'Notes', use: 'Write memos and keep running notes on each job.', url: `${HQ}/?desk=notes`, lat: 12, lon: 42 },
   { id: 'links', key: '3', name: 'Links', goto: 'Links', use: 'Save the references and sites you keep going back to.', url: `${HQ}/?desk=links`, lat: -18, lon: 112 },
   { id: 'images', key: '4', name: 'Photos', goto: 'Photos', use: 'Move ordinary shop photos from your phone to your computer.', url: `${HQ}/?desk=images`, lat: -26, lon: -112 },
-  { id: 'workbench', key: '5', name: 'Workbench', goto: 'the Workbench', use: 'Run Job Rooms with Mara, Jules and Ren, and step into the RedHawk annex.', url: `${HQ}/?desk=workbench`, sub: { label: 'Open Job Rooms', url: JOB_ROOMS }, lat: 40, lon: 160 },
+  { id: 'workbench', key: '5', name: 'Workbench', goto: 'the Workbench', use: 'Run Job Rooms with Mara, Jules and Ren.', url: `${HQ}/?desk=workbench`, sub: { label: 'Open Job Rooms', url: JOB_ROOMS }, lat: 40, lon: 160 },
   { id: 'hq', key: '6', name: 'Full workspace', goto: 'the full workspace', use: 'See every desk in one place, plus Dust, where nothing gets lost.', url: HQ, lat: -46, lon: 8 },
 ];
 const DESK_BY_ID = new Map(DESKS.map((d) => [d.id, d]));
@@ -2565,7 +2565,7 @@ let matches = [];
 function commands() {
   return [
     ...DESKS.map((d) => ({ id: `open-${d.id}`, title: `Open ${d.name}`, hint: `Key ${d.key}`, tone: d.key, keys: `${d.name} ${d.id} ${d.use} desk`, run: () => openDesk(d) })),
-    { id: 'open-rooms', title: 'Open Job Rooms', hint: 'Workbench', keys: 'job rooms mara jules ren redhawk crew shop', run: () => { noteOpened('workbench'); window.location.assign(JOB_ROOMS); } },
+    { id: 'open-rooms', title: 'Open Job Rooms', hint: 'Workbench', keys: 'job rooms mara jules ren crew shop', run: () => { noteOpened('workbench'); window.location.assign(JOB_ROOMS); } },
     { id: 'decide', title: 'Let the sphere decide', hint: 'Random desk', keys: 'decide random pick choose wheel roulette surprise', run: letSphereDecide },
     { id: 'spin-start', title: spin.on ? 'Restart the spin' : 'Start spinning', hint: `${spin.rpm} turns a minute`, keys: 'spin start rotate go turn', run: () => setSpin({ on: true, restart: true }) },
     { id: 'spin-30', title: 'Spin 30 turns', hint: '30 turns a minute', keys: 'spin 30 turns x30 thirty calibrate', run: () => setSpin({ on: true, restart: true, rpm: 30, target: 30 }) },

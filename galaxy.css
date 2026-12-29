@@ -1,0 +1,30 @@
+@font-face{font-family:Big Shoulders;src:url('/fonts/big-shoulders-display.woff2') format('woff2');font-weight:700 900;font-display:swap}
+@font-face{font-family:Atkinson;src:url('/fonts/atkinson-hyperlegible-400.woff2') format('woff2');font-weight:400;font-display:swap}
+@font-face{font-family:Atkinson;src:url('/fonts/atkinson-hyperlegible-700.woff2') format('woff2');font-weight:700;font-display:swap}
+:root{color-scheme:dark;background:#040713;color:#f0f6ff;font:16px/1.45 Atkinson,system-ui,sans-serif}
+*{box-sizing:border-box}body{margin:0;min-height:100svh;isolation:isolate;display:flex;flex-direction:column;overflow-x:hidden;background:radial-gradient(ellipse at 50% 22%,#14223955 0%,#040713 64%);padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+.skyfield{position:fixed;z-index:-2;inset:-3%;overflow:hidden;pointer-events:none}
+.skyfield img{position:absolute;width:max(100%,1200px);height:auto;min-height:100%;object-fit:cover;left:50%;top:50%;transform:translate(-50%,-50%) scale(1.07);filter:brightness(1.08) saturate(.88);mask-image:radial-gradient(ellipse at 50% 50%,#000 20%,#000 54%,transparent 76%);animation:sky-drift 44s ease-in-out infinite alternate}
+@keyframes sky-drift{0%{transform:translate(-50%,-50%) scale(1.07)}100%{transform:translate(-50%,-50%) scale(1.17)}}
+.vignette{position:fixed;z-index:-1;inset:0;background:linear-gradient(180deg,#02040cc9 0%,#06102530 31%,#0307128a 57%,#02040eea 100%);pointer-events:none}
+.mast{width:min(100%,1100px);margin:auto auto 0;display:flex;justify-content:space-between;align-items:center;padding:24px clamp(20px,5vw,46px)}
+.brand{display:flex;align-items:center;gap:10px;color:#dcecff;font-family:Big Shoulders,system-ui,sans-serif;font-weight:900;letter-spacing:.12em;font-size:clamp(24px,5vw,35px)}
+.brand svg{width:37px;height:37px;color:#afcce7;filter:drop-shadow(0 0 9px #6eafef66)}.brand-sub{font-size:12px;color:#bfd0e8;letter-spacing:.17em;font-weight:700}
+main{flex:1;display:grid;place-items:center;padding:clamp(9px,3vh,32px) 22px 32px}
+.hero{width:min(100%,560px);text-align:center}
+.orbit-emblem{margin:0 auto 10px;width:clamp(140px,42vw,224px);filter:drop-shadow(0 0 30px #3c88df55)}
+.orbit-emblem svg{display:block;width:100%;height:auto}
+.orbit-marker{transform-origin:120px 120px;animation:orbit 26s linear infinite}@keyframes orbit{to{transform:rotate(360deg)}}
+.eyebrow{margin:0 0 8px;font-size:12px;letter-spacing:.23em;color:#b3cef0;font-weight:700}
+h1{font-size:clamp(40px,9vw,64px);letter-spacing:-.025em;line-height:1.03;margin:0;text-shadow:0 3px 22px #000;font-weight:700}
+.intro{color:#d5e2f7;font-size:clamp(15px,3vw,18px);margin:13px 0 29px;text-shadow:0 2px 10px #000}
+.entrances{display:grid;gap:12px;width:min(100%,470px);margin:0 auto;text-align:left}
+.tab{display:flex;align-items:center;gap:14px;min-height:70px;padding:15px 18px;border:1px solid #839fc359;border-radius:17px;background:linear-gradient(110deg,#101f35ec,#0b1525f0);color:#f3f7ff;text-decoration:none;font-size:clamp(17px,4vw,21px);font-weight:700;box-shadow:0 9px 30px #0005;backdrop-filter:blur(8px);transition:transform .18s ease,border-color .18s,background-color .18s}
+.tab svg{width:26px;height:26px;flex:none;color:#8cbff0}.tab small{font-size:12px;letter-spacing:.03em;color:#d8bd7a;margin-left:auto;white-space:nowrap;font-weight:700}
+.tab.featured{border-color:#b4ccec99;background:linear-gradient(110deg,#253a58ec,#11223bec)}.tab:hover,.tab:focus-visible{transform:translateY(-2px);border-color:#e8c16c;outline:none}
+.tab:focus-visible{outline:2px solid #e8c16c;outline-offset:3px}.tab:active{transform:translateY(0)}
+.sky-caption{width:min(100%,850px);margin:0 auto;padding:12px 24px 24px;text-align:center;color:#9eafc6;font-size:12px;line-height:1.6}
+.sky-caption p{margin:0 0 4px}.sky-caption strong{color:#bfd5ef}.sky-caption a{color:#c6d8ea;text-underline-offset:2px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+@media(max-width:480px){.mast{padding-top:20px;padding-bottom:10px}.brand-sub{font-size:10px;letter-spacing:.1em}.tab{min-height:66px}.sky-caption{padding:0 23px 24px}.skyfield img{height:100%;width:200%;object-fit:cover;mask-image:radial-gradient(ellipse at center,#000 25%,transparent 78%)}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
